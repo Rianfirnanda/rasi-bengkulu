@@ -1,6 +1,6 @@
 [package]
 name = "rasi-bengkulu"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 
 [features]
@@ -24,6 +24,7 @@ tower-http = { version = "0.6", features = ["fs", "limit"] }
 tao = "0.34"
 wry = "0.53"
 pdf-extract = "0.12"
+calamine = "0.40"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.build-dependencies]

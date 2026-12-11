@@ -5,109 +5,184 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RASI Bengkulu</title>
   <link rel="icon" href="/logo.svg">
-  <link rel="stylesheet" href="/style.css?v=s1">
+  <link rel="stylesheet" href="/style.css?v=g2">
   <script>
     try {
-      const t = localStorage.getItem('rasi-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      const pref = localStorage.getItem('rasi-theme') || 'auto';
+      const t = pref === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : pref;
       document.documentElement.dataset.theme = t;
     } catch (e) {}
   </script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-left">
-      <button class="brand" id="brand" type="button" title="Beranda RASI">
-        <img class="brand-logo" src="/logo.svg" alt="">
-        <span class="brand-text"><b>RASI</b><span>Bengkulu</span></span>
-      </button>
-      <span class="topbar-sep" aria-hidden="true"></span>
-      <button id="run-switch" class="run-switch" type="button" aria-expanded="false" title="Riwayat simulasi">
-        <span id="run-dot" class="run-switch-dot"></span>
-        <span id="run-title" class="run-switch-title">Riwayat simulasi</span>
-        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-      </button>
+  <div class="wallpaper" aria-hidden="true"></div>
+
+  <aside class="sidebar glass" aria-label="Navigasi utama">
+    <button class="brand" id="brand" type="button" title="Beranda">
+      <img class="brand-logo" src="/logo.svg" alt="">
+      <span class="brand-text"><b>RASI</b><span>Bengkulu</span></span>
+    </button>
+    <button id="new-simulation" class="btn btn-primary side-new" type="button">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Simulasi baru</span><kbd>Ctrl N</kbd>
+    </button>
+    <nav class="side-nav" id="side-nav">
+      <button type="button" data-page="home"><svg viewBox="0 0 24 24"><path d="M4 10.5L12 4l8 6.5V20h-5.5v-5.5h-5V20H4z"/></svg><span>Beranda</span></button>
+      <button type="button" data-page="sim"><svg viewBox="0 0 24 24"><path d="M6 7.5a2 2 0 1 0 0-.01M18 7.5a2 2 0 1 0 0-.01M12 18.5a2 2 0 1 0 0-.01M7.6 8.6l3.4 8M16.4 8.6l-3.4 8M8 7.5h8"/></svg><span>Simulasi</span><em id="nav-sim-state"></em></button>
+      <button type="button" data-page="forecast"><svg viewBox="0 0 24 24"><path d="M4 19h16M5 15l4-4 3 3 6-7M15 7h3v3"/></svg><span>Proyeksi data</span></button>
+      <button type="button" data-page="settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1M15 5v4M9 10v4M17 15v4"/></svg><span>Pengaturan</span></button>
+      <button type="button" data-page="help"><svg viewBox="0 0 24 24"><path d="M5 4.5h5.5A2.5 2.5 0 0 1 13 7v13a2 2 0 0 0-2-2H5zM19 4.5h-3.5A2.5 2.5 0 0 0 13 7v13a2 2 0 0 1 2-2h4z"/></svg><span>Panduan</span></button>
+    </nav>
+    <div class="side-section">
+      <div class="side-caption">Terbaru</div>
+      <div id="recent-list" class="recent-list"></div>
     </div>
-    <div class="topbar-center">
-      <div class="segmented" id="view-switch" role="radiogroup" aria-label="Tata letak">
-        <button type="button" role="radio" data-view="graph" aria-checked="false">Visual</button>
-        <button type="button" role="radio" data-view="split" aria-checked="true">Dua panel</button>
-        <button type="button" role="radio" data-view="work" aria-checked="false">Detail</button>
+    <div class="side-foot">
+      <div class="segmented small theme-switch" id="theme-switch" role="radiogroup" aria-label="Tema">
+        <button type="button" role="radio" data-theme-pref="auto">Otomatis</button>
+        <button type="button" role="radio" data-theme-pref="light">Terang</button>
+        <button type="button" role="radio" data-theme-pref="dark">Gelap</button>
       </div>
     </div>
-    <div class="topbar-right">
-      <button id="help-btn" class="icon-btn" type="button" title="Panduan singkat" aria-label="Panduan singkat">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6M12 17h.01"/></svg>
-      </button>
-      <button id="settings-btn" class="icon-btn" type="button" title="Pengaturan API kustom" aria-label="Pengaturan API kustom">
-        <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg>
-      </button>
-      <button id="theme-toggle" class="icon-btn" type="button" title="Ganti tema terang atau gelap" aria-label="Ganti tema">
-        <svg class="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
-        <svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></svg>
-      </button>
-      <button id="new-simulation" class="btn btn-primary" type="button">
-        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span class="btn-label">Simulasi baru</span>
-      </button>
-    </div>
-  </header>
+  </aside>
 
-  <div id="history-pop" class="history-pop" hidden>
-    <div class="history-head"><strong>Riwayat simulasi</strong><button id="history-new" class="link-btn strong" type="button">Buat baru</button></div>
-    <div id="history-list" class="history-list"></div>
-  </div>
+  <main class="main">
+    <!-- Beranda -->
+    <section class="page page-scroll" id="page-home" data-page="home" hidden></section>
 
-  <main id="workspace" class="workspace" data-view="split">
-    <section class="pane graph-pane" aria-label="Visualisasi">
-      <div class="pane-head">
-        <div class="segmented small viz-switch" id="viz-switch" role="tablist" aria-label="Jenis visualisasi">
-          <button type="button" role="tab" data-viz="knowledge" title="Entitas dan hubungan dari bahan">Pengetahuan</button>
-          <button type="button" role="tab" data-viz="network" title="Siapa berinteraksi dengan siapa">Jaringan</button>
-          <button type="button" role="tab" data-viz="flow" title="Unggahan per agen dan putaran">Alur</button>
-          <button type="button" role="tab" data-viz="dyn" title="Grafik dan statistik">Dinamika</button>
+    <!-- Simulasi -->
+    <section class="page" id="page-sim" data-page="sim" hidden>
+      <header class="toolbar glass">
+        <div class="toolbar-title">
+          <strong id="run-title">Simulasi</strong>
+          <span id="run-badge" class="badge" hidden></span>
+          <span id="run-meta" class="toolbar-meta"></span>
         </div>
-        <span id="graph-count" class="pane-sub"></span>
-        <div class="pane-tools" id="graph-tools">
-          <label class="toggle" title="Tampilkan label pada garis">
-            <input id="edge-labels" type="checkbox" autocomplete="off"><span class="toggle-track"><span></span></span><span class="toggle-text">Label</span>
-          </label>
-          <button id="fit-graph" class="icon-btn small" type="button" title="Paskan ke layar" aria-label="Paskan ke layar">
-            <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
-          </button>
-          <button id="relayout-graph" class="icon-btn small" type="button" title="Susun ulang" aria-label="Susun ulang">
-            <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg>
-          </button>
+        <div class="segmented" id="view-switch" role="radiogroup" aria-label="Tata letak">
+          <button type="button" role="radio" data-view="graph" aria-checked="false">Visual</button>
+          <button type="button" role="radio" data-view="split" aria-checked="true">Dua panel</button>
+          <button type="button" role="radio" data-view="work" aria-checked="false">Detail</button>
         </div>
-      </div>
-      <div id="viz-area" class="viz-area" data-viz="knowledge">
-        <div id="graph-stage" class="graph-stage">
-          <div id="graph-empty" class="graph-empty">
-            <img src="/logo.svg" alt="">
-            <strong id="graph-empty-title">Belum ada graf</strong>
-            <p id="graph-empty-text">Mulai simulasi baru. Graf akan tumbuh di sini.</p>
+      </header>
+      <div id="workspace" class="workspace" data-view="split">
+        <section class="pane glass graph-pane" aria-label="Visualisasi">
+          <div class="pane-head">
+            <div class="segmented small viz-switch" id="viz-switch" role="tablist" aria-label="Jenis visualisasi">
+              <button type="button" role="tab" data-viz="knowledge" title="Entitas dan hubungan dari bahan">Pengetahuan</button>
+              <button type="button" role="tab" data-viz="network" title="Siapa berinteraksi dengan siapa">Jaringan</button>
+              <button type="button" role="tab" data-viz="flow" title="Unggahan per agen dan putaran">Alur</button>
+              <button type="button" role="tab" data-viz="dyn" title="Grafik dan statistik">Dinamika</button>
+            </div>
+            <span id="graph-count" class="pane-sub"></span>
+            <div class="pane-tools" id="graph-tools">
+              <label class="toggle" title="Tampilkan label pada garis">
+                <input id="edge-labels" type="checkbox" autocomplete="off"><span class="toggle-track"><span></span></span><span class="toggle-text">Label</span>
+              </label>
+              <button id="fit-graph" class="icon-btn small" type="button" title="Paskan ke layar" aria-label="Paskan ke layar">
+                <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+              </button>
+              <button id="relayout-graph" class="icon-btn small" type="button" title="Susun ulang" aria-label="Susun ulang">
+                <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg>
+              </button>
+            </div>
           </div>
-          <div id="legend" class="legend" hidden></div>
-          <div class="zoom" id="zoom">
-            <button type="button" data-zoom="in" title="Perbesar" aria-label="Perbesar">+</button>
-            <button type="button" data-zoom="out" title="Perkecil" aria-label="Perkecil">&minus;</button>
+          <div id="viz-area" class="viz-area" data-viz="knowledge">
+            <div id="graph-stage" class="graph-stage">
+              <div id="graph-empty" class="graph-empty">
+                <img src="/logo.svg" alt="">
+                <strong id="graph-empty-title">Belum ada graf</strong>
+                <p id="graph-empty-text">Mulai simulasi baru. Graf akan tumbuh di sini.</p>
+              </div>
+              <div id="legend" class="legend" hidden></div>
+              <div class="zoom" id="zoom">
+                <button type="button" data-zoom="in" title="Perbesar" aria-label="Perbesar">+</button>
+                <button type="button" data-zoom="out" title="Perkecil" aria-label="Perkecil">&minus;</button>
+              </div>
+            </div>
+            <div id="flow-stage" class="viz-stage"></div>
+            <div id="dyn-stage" class="viz-stage"></div>
+            <aside id="node-card" class="node-card" hidden></aside>
+            <div id="replay" class="replay" hidden>
+              <button id="replay-play" class="icon-btn small" type="button" aria-label="Putar ulang perkembangan" title="Putar ulang perkembangan">
+                <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5.5l11 6.5-11 6.5z"/></svg>
+                <svg class="i-pause" viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14"/></svg>
+              </button>
+              <input id="replay-range" type="range" min="1" max="1" value="1" aria-label="Putaran yang ditampilkan">
+              <span id="replay-label" class="replay-label"></span>
+            </div>
           </div>
-        </div>
-        <div id="flow-stage" class="viz-stage"></div>
-        <div id="dyn-stage" class="viz-stage"></div>
-        <aside id="node-card" class="node-card" hidden></aside>
-        <div id="replay" class="replay" hidden>
-          <button id="replay-play" class="icon-btn small" type="button" aria-label="Putar ulang perkembangan" title="Putar ulang perkembangan">
-            <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5.5l11 6.5-11 6.5z"/></svg>
-            <svg class="i-pause" viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14"/></svg>
-          </button>
-          <input id="replay-range" type="range" min="1" max="1" value="1" aria-label="Putaran yang ditampilkan">
-          <span id="replay-label" class="replay-label"></span>
-        </div>
+        </section>
+        <section class="pane glass work-pane" aria-label="Detail simulasi">
+          <nav id="stepper" class="stepper" aria-label="Tahap simulasi"></nav>
+          <div id="work-body" class="work-body"></div>
+        </section>
       </div>
     </section>
 
-    <section class="pane work-pane" aria-label="Detail simulasi">
-      <nav id="stepper" class="stepper" aria-label="Tahap simulasi"></nav>
-      <div id="work-body" class="work-body"></div>
+    <!-- Proyeksi data (diisi forecast.js) -->
+    <section class="page page-scroll" id="page-forecast" data-page="forecast" hidden></section>
+
+    <!-- Pengaturan -->
+    <section class="page page-scroll" id="page-settings" data-page="settings" hidden>
+      <div class="page-inner narrow">
+        <header class="page-head"><div><h1>Pengaturan</h1><p>Mesin AI untuk simulasi dan mesin proyeksi untuk data angka. Semua pengaturan hanya tersimpan di komputer ini.</p></div></header>
+
+        <div class="group-caption">Mesin AI</div>
+        <div class="group glass" id="provider-status"></div>
+        <p class="group-note">Claude memakai langganan Claude Pro atau Max lewat Claude Code. ChatGPT memakai langganan Plus atau Pro lewat Codex CLI. Masuk sekali di aplikasi masing-masing, RASI akan mendeteksinya.</p>
+
+        <div class="group-caption">API kustom</div>
+        <form id="settings-form" class="group glass form-group" novalidate>
+          <div class="row-field"><span>Layanan</span><div id="preset-list" class="chips"></div></div>
+          <label class="row-field"><span>Alamat API</span><input id="set-base" autocomplete="off" spellcheck="false" placeholder="https://api.contoh.com/v1"></label>
+          <label class="row-field"><span>Nama model</span><input id="set-model" autocomplete="off" spellcheck="false" placeholder="nama-model"></label>
+          <label class="row-field"><span>Kunci API</span><input id="set-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..."></label>
+          <div class="row-actions">
+            <span class="hint" id="key-hint">Pakai layanan apa pun yang kompatibel dengan OpenAI. Ollama lokal tidak memerlukan kunci.</span>
+            <button class="btn btn-secondary btn-sm" type="button" id="test-settings">Simpan dan uji</button>
+            <button class="btn btn-primary btn-sm" type="submit">Simpan</button>
+          </div>
+          <div id="settings-result" class="settings-result" hidden></div>
+        </form>
+
+        <div class="group-caption">Mesin proyeksi TimesFM</div>
+        <div class="group glass" id="engine-card"></div>
+        <p class="group-note">TimesFM adalah model fondasi deret waktu dari Google Research. RASI memasangnya di lingkungan Python terpisah dalam folder aplikasi Anda. Tanpa TimesFM, proyeksi tetap bisa dibuat dengan metode statistik Holt-Winters.</p>
+      </div>
+    </section>
+
+    <!-- Panduan -->
+    <section class="page page-scroll" id="page-help" data-page="help" hidden>
+      <div class="page-inner narrow help">
+        <header class="page-head"><div><h1>Panduan</h1><p>RASI membantu pemangku kebijakan dan peneliti menguji sebuah isu sebelum terjadi di dunia nyata: lewat diskusi agen AI dan proyeksi data angka.</p></div></header>
+
+        <div class="group-caption">Bertanya tentang isu terbaru</div>
+        <div class="group glass prose">
+          <p>Tulis pertanyaan di Beranda, misalnya <b>"Apa dampak pergantian wakil presiden bagi daerah?"</b>. Bila <b>Cari konteks dari internet</b> aktif, RASI lebih dulu mengumpulkan berita terbaru dan artikel Wikipedia berbahasa Indonesia. Dengan Claude, AI juga menelusuri web sendiri. Ringkasan dan daftar sumber menjadi bahan diskusi semua agen, dan laporan akhir merujuk sumber dengan tanda seperti [S1].</p>
+          <p>Periksa selalu sumber aslinya. Berita bisa keliru atau berubah, dan AI bisa salah meringkas.</p>
+        </div>
+
+        <div class="group-caption">Simulasi kebijakan</div>
+        <ol class="group glass steps-list">
+          <li><b>Bahan dan graf.</b> AI membaca dokumen Anda lalu memetakan tokoh, lembaga, tempat, kebijakan, dan hubungan di antaranya.</li>
+          <li><b>Lingkungan.</b> Dari graf itu dibuat agen dengan persona, kepentingan, dan sikap awal masing-masing.</li>
+          <li><b>Simulasi.</b> Agen beraktivitas di media sosial tiruan: mengunggah, membalas, menyebarkan ulang, menyukai, dan mengikuti. Setiap agen punya ingatan. Anda bisa menyisipkan kejadian baru di tengah jalan.</li>
+          <li><b>Laporan.</b> Agen laporan merangkum prediksi, dinamika opini, aktor kunci, risiko, dan rekomendasi. Laporan bisa dicetak atau disimpan sebagai PDF.</li>
+          <li><b>Interaksi.</b> Tanyai agen laporan atau ajak bicara agen mana pun untuk menggali alasannya.</li>
+        </ol>
+
+        <div class="group-caption">Proyeksi data</div>
+        <div class="group glass prose">
+          <p>Unggah tabel Excel atau CSV berisi kolom tanggal dan kolom angka, misalnya inflasi bulanan atau produksi padi per triwulan. RASI mendeteksi frekuensi data, lalu memproyeksikan beberapa periode ke depan beserta rentang ketidakpastian 80 persen.</p>
+          <p><b>Uji akurasi</b> menyembunyikan beberapa periode terakhir, memproyeksikannya, lalu membandingkan dengan angka sebenarnya. Angka MAPE menunjukkan rata-rata meleset dalam persen. Semakin kecil, semakin baik.</p>
+          <p>Hasil proyeksi bisa dijelaskan dalam bahasa sederhana oleh AI, atau dilampirkan ke simulasi agar agen membahas dampaknya.</p>
+        </div>
+
+        <div class="group-caption">Batasan dan lisensi</div>
+        <div class="group glass prose">
+          <p>Hasil simulasi adalah gambaran kemungkinan, bukan survei atau kepastian. Proyeksi adalah perkiraan statistik dari pola masa lalu dan tidak mengetahui kejadian baru.</p>
+          <p>TimesFM 2.5 berlisensi Apache 2.0. Bobot TimesFM 3.0 berlisensi non-komersial, khusus riset, sehingga RASI menandainya terpisah.</p>
+        </div>
+      </div>
     </section>
   </main>
 
@@ -116,46 +191,56 @@
       <header class="sheet-head">
         <div>
           <h2>Simulasi baru</h2>
-          <p>Isi empat bagian di bawah. Yang wajib hanya judul, pertanyaan, dan bahan.</p>
+          <p>Cukup tulis pertanyaan. Bahan, riset internet, dan proyeksi data menambah ketajaman hasil.</p>
         </div>
         <button id="close-setup" class="icon-btn" type="button" aria-label="Tutup"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </header>
       <div class="sheet-body">
-        <div class="examples" id="examples"><span>Coba contoh:</span></div>
+        <div class="examples" id="examples"><span>Contoh:</span></div>
 
-        <section class="form-section">
-          <h3><span class="num">1</span>Persoalan</h3>
-          <label class="field"><span>Judul</span><input id="title" maxlength="160" autocomplete="off" placeholder="Misalnya: Relokasi warga bantaran sungai"></label>
-          <label class="field"><span>Apa yang ingin diprediksi?</span><textarea id="question" rows="2" maxlength="2000" placeholder="Misalnya: Bagaimana reaksi warga dan pihak terkait jika kebijakan ini diterapkan bulan depan?"></textarea></label>
-        </section>
+        <div class="group-caption">Persoalan</div>
+        <div class="group">
+          <label class="field"><span>Apa yang ingin dibahas atau diprediksi?</span><textarea id="question" rows="2" maxlength="2000" placeholder="Misalnya: Bagaimana dampak pergantian wakil presiden terhadap kebijakan dan masyarakat di daerah?"></textarea></label>
+          <label class="field"><span>Judul <em class="opt">boleh kosong, dibuat dari pertanyaan</em></span><input id="title" maxlength="160" autocomplete="off" placeholder="Misalnya: Pergantian wakil presiden"></label>
+        </div>
 
-        <section class="form-section">
-          <h3><span class="num">2</span>Bahan</h3>
-          <p class="hint">Unggah dokumen (laporan, berita, rancangan kebijakan) atau tempel teks. AI membangun graf pengetahuan dari bahan ini.</p>
+        <div class="group-caption">Konteks</div>
+        <div class="group">
+          <label class="switch-row">
+            <span class="switch-text"><b>Cari konteks terbaru dari internet</b><span id="web-hint">Berita terbaru dan Wikipedia dirangkum lebih dulu, lalu dibahas semua agen.</span></span>
+            <span class="toggle"><input id="web" type="checkbox" checked><span class="toggle-track"><span></span></span></span>
+          </label>
           <label id="dropzone" class="dropzone" tabindex="0">
             <input id="file-input" type="file" multiple accept=".pdf,.docx,.txt,.md,.csv,.json,.html">
             <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
-            <strong>Seret berkas ke sini atau klik untuk memilih</strong>
-            <span>PDF, Word (.docx), TXT, MD, CSV. Maksimal 20 MB per berkas.</span>
+            <strong>Unggah dokumen</strong>
+            <span>PDF, Word, TXT, MD, CSV. Seret ke sini atau klik. Maksimal 20 MB per berkas.</span>
           </label>
           <div id="doc-list" class="doc-list"></div>
-          <label class="field"><span>Atau tempel teks <em class="opt">boleh dikosongkan jika sudah mengunggah</em></span><textarea id="context" rows="4" maxlength="30000" placeholder="Fakta, data, kronologi, atau rancangan kebijakan..."></textarea></label>
+          <label class="field"><span>Tempel teks <em class="opt">opsional</em></span><textarea id="context" rows="3" maxlength="30000" placeholder="Fakta, data, kronologi, atau rancangan kebijakan..."></textarea></label>
           <div class="field-foot"><span id="char-count">0 karakter</span></div>
-        </section>
+          <div id="attach-box" class="attach-box" hidden>
+            <span class="field-label">Lampirkan proyeksi data</span>
+            <div id="attach-list" class="chips"></div>
+          </div>
+        </div>
 
-        <section class="form-section">
-          <h3><span class="num">3</span>Mesin AI</h3>
-          <div id="provider-list" class="provider-list" role="radiogroup" aria-label="Mesin AI"></div>
-        </section>
+        <div class="group-caption">Mesin AI</div>
+        <div id="provider-list" class="provider-list" role="radiogroup" aria-label="Mesin AI"></div>
 
-        <section class="form-section">
-          <h3><span class="num">4</span>Skala dunia simulasi</h3>
+        <div class="group-caption">Skala dunia simulasi</div>
+        <div class="group">
+          <div class="segmented scale-presets" id="scale-presets" role="radiogroup" aria-label="Skala">
+            <button type="button" role="radio" data-scale="6,2">Cepat</button>
+            <button type="button" role="radio" data-scale="10,3">Seimbang</button>
+            <button type="button" role="radio" data-scale="16,5">Mendalam</button>
+          </div>
           <div class="sliders">
-            <label class="slider-field"><span>Jumlah agen <b id="agents-value">8</b></span><input id="agents" type="range" min="2" max="30" value="8"><small>Lebih banyak agen, opini lebih beragam.</small></label>
+            <label class="slider-field"><span>Jumlah agen <b id="agents-value">10</b></span><input id="agents" type="range" min="2" max="30" value="10"><small>Lebih banyak agen, opini lebih beragam.</small></label>
             <label class="slider-field"><span>Jumlah putaran <b id="rounds-value">3</b></span><input id="rounds" type="range" min="1" max="10" value="3"><small>Setiap putaran, agen membaca linimasa lalu bereaksi.</small></label>
           </div>
           <div id="request-estimate" class="estimate"></div>
-        </section>
+        </div>
         <div id="form-error" class="form-error" role="alert" hidden></div>
       </div>
       <footer class="sheet-foot">
@@ -165,54 +250,8 @@
     </form>
   </dialog>
 
-  <dialog id="settings-dialog" class="sheet">
-    <form id="settings-form" method="dialog" novalidate>
-      <header class="sheet-head">
-        <div>
-          <h2>API kustom</h2>
-          <p>Pakai layanan apa pun yang kompatibel dengan OpenAI. Kunci hanya disimpan di komputer ini.</p>
-        </div>
-        <button class="icon-btn" type="button" data-close aria-label="Tutup"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-      </header>
-      <div class="sheet-body">
-        <div class="field"><span>Pilih layanan</span><div id="preset-list" class="chips"></div></div>
-        <label class="field"><span>Alamat API (base URL)</span><input id="set-base" autocomplete="off" spellcheck="false" placeholder="https://api.contoh.com/v1"></label>
-        <label class="field"><span>Nama model</span><input id="set-model" autocomplete="off" spellcheck="false" placeholder="nama-model"></label>
-        <label class="field"><span>Kunci API</span><input id="set-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..."></label>
-        <p class="hint" id="key-hint">Ollama lokal tidak memerlukan kunci.</p>
-        <div id="settings-result" class="settings-result" hidden></div>
-      </div>
-      <footer class="sheet-foot">
-        <button class="btn btn-secondary" type="button" id="test-settings">Simpan dan uji</button>
-        <button class="btn btn-primary" type="submit">Simpan</button>
-      </footer>
-    </form>
-  </dialog>
-
-  <dialog id="help-dialog" class="sheet">
-    <div>
-      <header class="sheet-head">
-        <div><h2>Cara memakai RASI</h2><p>RASI membangun dunia digital berisi agen AI, lalu melihat bagaimana mereka bereaksi terhadap sebuah persoalan.</p></div>
-        <button class="icon-btn" type="button" data-close aria-label="Tutup"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-      </header>
-      <div class="sheet-body help-body">
-        <ol class="help-steps">
-          <li><b>Graf pengetahuan.</b> AI membaca bahan Anda lalu memetakan tokoh, lembaga, tempat, kebijakan, dan hubungan di antaranya.</li>
-          <li><b>Lingkungan.</b> Dari graf itu dibuat agen dengan persona, kepentingan, dan sikap masing-masing.</li>
-          <li><b>Simulasi.</b> Agen beraktivitas di media sosial tiruan: mengunggah, membalas, menyebarkan ulang, menyukai, dan mengikuti. Setiap agen punya ingatan. Anda bisa menyisipkan kejadian baru di tengah jalan.</li>
-          <li><b>Laporan.</b> Agen laporan merangkum prediksi, dinamika opini, aktor kunci, risiko, dan rekomendasi.</li>
-          <li><b>Interaksi.</b> Tanyai agen laporan atau ajak bicara agen mana pun untuk menggali alasannya.</li>
-        </ol>
-        <div class="help-note">
-          <b>Mesin AI</b>
-          <p>Claude memakai langganan Claude Pro atau Max lewat Claude Code. ChatGPT memakai langganan Plus atau Pro lewat Codex CLI. Keduanya harus sudah masuk di komputer ini. API kustom memakai kunci Anda sendiri (DeepSeek, OpenRouter, Groq, OpenAI, Gemini, atau Ollama).</p>
-          <p>Hasil simulasi adalah gambaran kemungkinan, bukan survei atau kepastian.</p>
-        </div>
-      </div>
-    </div>
-  </dialog>
-
   <div id="toast" class="toast" role="status" hidden></div>
-  <script src="/app.js?v=s1"></script>
+  <script src="/app.js?v=g2"></script>
+  <script src="/forecast.js?v=g2"></script>
 </body>
 </html>

@@ -3,9 +3,9 @@
   const $ = (s, r = document) => r.querySelector(s);
   const NS = 'http://www.w3.org/2000/svg';
 
-  const STEPS = [['graf', 'Graf'], ['lingkungan', 'Lingkungan'], ['simulasi', 'Simulasi'], ['laporan', 'Laporan'], ['interaksi', 'Interaksi']];
+  const STEPS = [['graf', 'Bahan'], ['lingkungan', 'Lingkungan'], ['simulasi', 'Simulasi'], ['laporan', 'Laporan'], ['interaksi', 'Interaksi']];
   const STAGES = ['graph', 'agents', 'simulating', 'report', 'done'];
-  const STAGE_LABEL = { graph: 'Membaca bahan dan menyusun graf pengetahuan', agents: 'Membangun lingkungan dan persona agen', simulating: 'Agen sedang beraktivitas di media sosial', report: 'Agen laporan sedang menulis', done: 'Simulasi selesai' };
+  const STAGE_LABEL = { research: 'Mencari konteks terbaru di internet', graph: 'Membaca bahan dan menyusun graf pengetahuan', agents: 'Membangun lingkungan dan persona agen', simulating: 'Agen sedang beraktivitas di media sosial', report: 'Agen laporan sedang menulis', done: 'Simulasi selesai' };
   const STATUS = { running: 'Berjalan', completed: 'Selesai', failed: 'Gagal', cancelled: 'Dihentikan' };
   const PROVIDER_NAME = { claude: 'Claude', codex: 'ChatGPT', custom: 'API kustom', deepseek: 'DeepSeek' };
   const KINDS = [['Orang', 0], ['Lembaga', 3], ['Kelompok', 2], ['Tempat', 5], ['Kebijakan', 1], ['Peristiwa', 4], ['Isu', 6]];
@@ -31,7 +31,8 @@
     providers: [], runs: [], runId: null, run: null, sig: '', step: 'graf', stepManual: false,
     viz: savedViz() || 'knowledge', vizManual: false, vizKey: '',
     round: 0, sort: 'new', agent: null, limit: 60, replay: null, replayTimer: 0, timer: 0, loaded: false,
-    chatTarget: 'report', chatBusy: false, chatPending: null, docs: [], uploading: 0, settings: null, preset: ''
+    chatTarget: 'report', chatBusy: false, chatPending: null, docs: [], uploading: 0, settings: null, preset: '',
+    page: 'home', q: '', forecasts: [], attach: new Set(), homeQuery: '', homeWeb: true, homeScale: '10,3', engine: null
   };
 
   /* ------------------------------------------------------------------ */
@@ -56,6 +57,9 @@
     send: 'M5 12h13M13 6l6 6-6 6', x: 'M6 6l12 12M18 6L6 18', bolt: 'M13 2.5L5 13.5h6l-1 8 8-11h-6z', retry: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
     users: 'M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 20v-1.5a3.5 3.5 0 0 0-2.5-3.4M15.5 4.2a3.5 3.5 0 0 1 0 6.6',
     doc: 'M14 3H6v18h12V7zM14 3v4h4', chat: 'M4 5h16v11H9l-5 4z', follow: 'M15 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19 8v6M16 11h6',
+    print: 'M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z', globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3.5 9h17M3.5 15h17M12 3c2.5 2.6 3.6 5.6 3.6 9s-1.1 6.4-3.6 9c-2.5-2.6-3.6-5.6-3.6-9S9.5 5.6 12 3z',
+    external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', search: 'M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM16 16l5 5', table: 'M3 5h18v14H3zM3 10h18M3 15h18M9 5v14',
+    chart: 'M4 19h16M5 15l4-4 3 3 6-7', arrow: 'M5 12h14M13 6l6 6-6 6', info: 'M12 8h.01M11 12h1v5h1',
     graph: 'M6 6.5a2 2 0 1 0 0-.01M18 6.5a2 2 0 1 0 0-.01M12 18a2 2 0 1 0 0-.01M7.5 7.5l3.5 9M16.5 7.5l-3.5 9M8 6.5h8', chevron: 'M9 6l6 6-6 6', check: 'M5 12.5l4.5 4.5L19 7.5'
   };
   function icon(name, cls = 'ic') { const s = svgEl('svg', { viewBox: '0 0 24 24', class: cls, 'aria-hidden': 'true' }); s.append(svgEl('path', { d: ICONS[name] })); return s; }
@@ -73,7 +77,7 @@
     return d.toLocaleString('id-ID', long ? { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   };
   function toast(msg, kind = '') {
-    const t = $('#toast'); t.textContent = clean(msg); t.className = `toast ${kind}`; t.hidden = false;
+    const t = $('#toast'); t.replaceChildren(); if (kind) t.append(icon(kind === 'ok' ? 'check' : 'x')); t.append(document.createTextNode(clean(msg))); t.className = `toast ${kind}`; t.hidden = false;
     clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3200);
   }
   async function api(url, opt = {}) {
@@ -89,16 +93,22 @@
     a.setAttribute('aria-hidden', 'true');
     return a;
   }
+  function badge(status) { return el('span', `badge s-${status}`, STATUS[status] || status); }
   function stanceChip(st) { const c = el('span', `chip-stance ${stanceTone(st)}`, stanceName(st)); return c; }
   function renderMarkdown(text) {
     const wrap = el('div', 'report-body');
     let list = null;
     const inline = (node, s) => {
-      const parts = clean(s).split(/(\*\*[^*]+\*\*|#\d+)/g);
+      const parts = clean(s).split(/(\*\*[^*]+\*\*|#\d+|\[S\d+\])/g);
       for (const part of parts) {
         if (!part) continue;
         if (/^\*\*[^*]+\*\*$/.test(part)) node.append(el('strong', '', part.slice(2, -2)));
         else if (/^#\d+$/.test(part)) { const b = button('post-ref', part, () => openPost(Number(part.slice(1))), `Lihat unggahan ${part}`); node.append(b); }
+        else if (/^\[S\d+\]$/.test(part)) {
+          const src = S.run && (S.run.sources || [])[Number(part.slice(2, -1)) - 1];
+          if (src) node.append(button('src-ref', part.slice(1, -1), () => openExternal(src.url), clean(`${src.title}${src.publisher ? `, ${src.publisher}` : ''}`)));
+          else node.append(document.createTextNode(part));
+        }
         else node.append(document.createTextNode(part));
       }
     };
@@ -145,11 +155,11 @@
       follows: (run.follows || []).length, total: list.length
     };
   }
-  const stageIndex = (run) => Math.max(0, STAGES.indexOf(run.stage || 'graph'));
+  const stageIndex = (run) => Math.max(0, STAGES.indexOf(run.stage === 'research' ? 'graph' : run.stage || 'graph'));
   function signature(run) {
     if (!run) return '';
     const c = counts(run);
-    return [run.id, run.status, run.stage, run.progress, run.calls, c.total, c.likes, c.follows, (run.entities || []).length, (run.relations || []).length, (run.personas || []).length, (run.report || '').length, (run.pending || []).length, (run.injections || []).length, JSON.stringify(Object.keys(run.chats || {}).map((k) => run.chats[k].length)), run.error || ''].join('|');
+    return [run.id, run.status, run.stage, run.progress, run.calls, c.total, c.likes, c.follows, (run.entities || []).length, (run.relations || []).length, (run.personas || []).length, (run.report || '').length, (run.pending || []).length, (run.injections || []).length, (run.sources || []).length, (run.research || '').length, JSON.stringify(Object.keys(run.chats || {}).map((k) => run.chats[k].length)), run.error || ''].join('|');
   }
 
   /* ------------------------------------------------------------------ */
@@ -490,7 +500,8 @@
     if (!data.N.length) {
       let t = 'Belum ada graf', x = 'Mulai simulasi baru. Graf akan tumbuh di sini.';
       if (run && mode === 'knowledge') {
-        if (run.status === 'running' && run.stage === 'graph') { t = 'AI sedang membaca bahan'; x = 'Tokoh, lembaga, tempat, dan hubungannya akan muncul di sini.'; }
+        if (run.status === 'running' && run.stage === 'research') { t = 'Mencari konteks terbaru'; x = 'RASI sedang mengumpulkan berita dan sumber dari internet.'; }
+        else if (run.status === 'running' && run.stage === 'graph') { t = 'AI sedang membaca bahan'; x = 'Tokoh, lembaga, tempat, dan hubungannya akan muncul di sini.'; }
         else if (!(run.entities || []).length && posts(run).length) { t = 'Simulasi versi lama'; x = 'Simulasi ini dibuat sebelum ada graf pengetahuan. Buka tab Jaringan untuk melihat interaksi agen.'; }
       } else if (run && mode === 'network') {
         if (run.status === 'running') { t = 'Menunggu agen'; x = 'Jaringan interaksi muncul setelah agen dibuat.'; }
@@ -786,8 +797,8 @@
     STEPS.forEach(([id, label], i) => {
       const st = stepState(S.run, id);
       const b = button(`step is-${st}${S.step === id ? ' is-current' : ''}`, [], () => { S.stepManual = true; goStep(id); });
-      const n = el('span', 'step-num'); if (st === 'done') n.append(icon('check')); else n.textContent = String(i + 1);
-      b.append(n, el('span', 'step-label', label));
+      b.append(el('span', 'step-label', label), el('span', 'step-bar'));
+      b.title = `${i + 1}. ${label}: ${{ done: 'selesai', active: 'sedang berjalan', ready: 'siap', wait: 'menunggu' }[st]}`;
       b.setAttribute('aria-current', S.step === id ? 'step' : 'false');
       nav.append(b);
     });
@@ -799,17 +810,17 @@
   }
   function waiting(title, text, busy) {
     const w = el('div', `waiting${busy ? ' is-busy' : ''}`);
-    const orb = el('div', 'orb'); orb.append(el('i'), el('i'), el('i'));
-    w.append(orb, el('strong', '', title), el('p', '', text)); return w;
+    const track = el('div', 'wait-track'); track.append(el('span'));
+    w.append(el('strong', '', title), el('p', '', text)); if (busy) w.prepend(track); return w;
   }
   function progressCard(run) {
     const c = el('section', `card status-card s-${run.status}`);
     const top = el('div', 'status-top');
-    const dot = el('span', `status-dot is-${run.status}`);
+    const dot = badge(run.status);
     const txt = el('div', 'status-text');
     txt.append(el('b', '', run.status === 'running' ? STAGE_LABEL[run.stage] || 'Berjalan' : run.status === 'completed' ? 'Simulasi selesai' : run.status === 'failed' ? 'Simulasi gagal' : 'Simulasi dihentikan'));
-    txt.append(el('span', '', `${PROVIDER_NAME[run.provider] || run.provider}, ${run.agents} agen, ${run.rounds} putaran, ${fmt(run.calls || 0)} permintaan AI`));
-    top.append(dot, txt);
+    txt.append(el('span', '', `${PROVIDER_NAME[run.provider] || run.provider}, ${run.agents} agen, ${run.rounds} putaran, ${fmt(run.calls || 0)} permintaan AI${run.status === 'running' ? `, ${run.progress || 0}%` : ''}`));
+    top.append(txt, dot);
     if (run.status === 'running') top.append(button('btn btn-danger btn-sm', 'Hentikan', cancelRun));
     else top.append(button('btn btn-secondary btn-sm', [icon('retry'), el('span', '', 'Jalankan ulang')], () => rerun(run)));
     c.append(top);
@@ -818,50 +829,60 @@
     return c;
   }
 
-  function viewWelcome() {
-    const w = el('div', 'welcome');
-    const hero = el('div', 'welcome-hero');
-    const logo = el('img', 'welcome-logo'); logo.src = '/logo.svg'; logo.alt = '';
-    hero.append(logo, el('h1', '', 'Selamat datang di RASI'), el('p', '', 'Uji sebuah kebijakan atau isu di dunia digital lebih dulu. Agen AI dengan beragam kepentingan akan berdiskusi, lalu RASI menyusun prediksinya.'));
-    const go = button('btn btn-primary btn-lg', [icon('plus'), el('span', '', 'Mulai simulasi')], () => openSetup());
-    hero.append(go);
-    const steps = el('div', 'welcome-steps');
-    [['doc', 'Masukkan persoalan', 'Tulis pertanyaan dan unggah bahan seperti berita, laporan, atau rancangan kebijakan.'],
-      ['graph', 'AI membangun dunia', 'Graf pengetahuan dan agen dengan persona berbeda dibuat dari bahan Anda.'],
-      ['users', 'Lihat dan tanyai', 'Ikuti diskusi agen, baca laporan prediksi, lalu ajak bicara agen mana pun.']].forEach(([ic, t, x], i) => {
-      const s = el('div', 'welcome-step'); const ii = el('span', 'ws-icon'); ii.append(icon(ic));
-      s.append(ii, el('b', '', `${i + 1}. ${t}`), el('p', '', x)); steps.append(s);
-    });
-    const ex = el('div', 'welcome-examples'); ex.append(el('span', '', 'Atau coba contoh:'));
-    EXAMPLES.forEach((e) => ex.append(button('chip', e.label, () => openSetup(e))));
-    const prov = el('div', 'welcome-providers');
-    prov.append(el('span', 'wp-title', 'Mesin AI di komputer ini'));
-    S.providers.forEach((p) => {
-      const r = el('div', `wp-row ${p.available ? 'ok' : ''}`);
-      r.append(el('span', 'wp-dot'), el('b', '', p.label), el('span', '', p.available ? 'Siap' : 'Belum siap'));
-      if (p.id === 'custom') r.append(button('link-btn', 'Atur', () => openSettings()));
-      prov.append(r);
-    });
-    w.append(hero, steps, ex, prov);
+  function viewEmpty() {
+    const w = el('div', 'view empty-view');
+    const logo = el('img', 'empty-logo'); logo.src = '/logo.svg'; logo.alt = '';
+    w.append(logo, el('h2', '', 'Belum ada simulasi yang dibuka'), el('p', '', 'Mulai simulasi baru atau buka salah satu dari daftar di Beranda.'));
+    const row = el('div', 'empty-actions');
+    row.append(button('btn btn-primary', [icon('plus'), el('span', '', 'Simulasi baru')], () => openSetup()), button('btn btn-secondary', 'Ke Beranda', () => go('home')));
+    w.append(row);
     return w;
+  }
+
+  function researchCard(run) {
+    const c = el('section', 'card research-card');
+    const head = el('div', 'card-head'); const t = el('div');
+    t.append(el('span', 'card-kicker', 'Konteks dari internet'), el('h3', 'card-title', run.sources && run.sources.length ? `${run.sources.length} sumber dirangkum` : 'Ringkasan riset'));
+    head.append(t, icon('globe', 'ic head-ic')); c.append(head);
+    if (run.research) { const b = renderMarkdown(run.research); b.classList.add('research-body'); c.append(b); }
+    const list = el('div', 'source-list');
+    (run.sources || []).forEach((src, i) => {
+      const r = button('source', [], () => openExternal(src.url), `Buka ${src.url}`);
+      const info = el('span', 'source-info');
+      info.append(el('b', '', src.title || src.url), el('span', '', [src.publisher, src.date].filter(Boolean).join(', ') || hostOf(src.url)));
+      r.append(el('span', 'source-no', `S${i + 1}`), info, icon('external'));
+      list.append(r);
+    });
+    if ((run.sources || []).length) c.append(list);
+    c.append(el('p', 'fine', 'Ringkasan dibuat AI dari sumber di atas. Periksa sumber aslinya sebelum mengutip.'));
+    return c;
+  }
+  const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+  async function openExternal(url) {
+    try { await api('/api/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }); toast('Membuka di peramban.'); }
+    catch (e) { toast(e.message, 'bad'); }
   }
 
   function viewGraf(run) {
     const v = el('div', 'view');
-    v.append(viewHead('Bahan dan graf pengetahuan', 'AI memetakan entitas dan hubungan dari bahan Anda. Klik entitas untuk melihatnya di graf.'));
+    v.append(viewHead('Bahan dan graf pengetahuan', 'AI memetakan entitas dan hubungan dari bahan dan riset. Klik entitas untuk melihatnya di graf.'));
     const q = el('section', 'card question-card');
     q.append(el('span', 'card-kicker', 'Pertanyaan simulasi'), el('p', 'question', run.question));
     const meta = el('div', 'meta-row');
     meta.append(el('span', '', formatDate(run.created_at, true)), el('span', '', PROVIDER_NAME[run.provider] || run.provider));
     q.append(meta);
     const docs = run.docs || [];
-    if (docs.length || run.context) {
+    if (docs.length || run.context || (run.attachments || []).length || run.web) {
       const d = el('div', 'doc-chips');
+      if (run.web) { const c = el('span', 'doc-chip'); c.append(icon('globe'), el('span', '', 'Riset internet'), el('em', '', run.sources && run.sources.length ? `${run.sources.length} sumber` : run.status === 'running' ? 'berjalan' : '')); d.append(c); }
+      (run.attachments || []).forEach((x) => { const c = el('span', 'doc-chip'); c.append(icon('chart'), el('span', '', short(x.title, 34)), el('em', '', 'proyeksi')); d.append(c); });
       docs.forEach((x) => { const c = el('span', 'doc-chip'); c.append(icon('doc'), el('span', '', short(x.name, 34)), el('em', '', `${fmt(x.chars)} karakter`)); d.append(c); });
       if (run.context) { const c = el('span', 'doc-chip'); c.append(icon('doc'), el('span', '', 'Teks tempelan'), el('em', '', `${fmt(run.context.length)} karakter`)); d.append(c); }
       q.append(d);
     }
     v.append(q);
+    if (run.status === 'running' && run.stage === 'research') { v.append(progressCard(run), waiting('Mencari konteks terbaru', run.provider === 'claude' ? 'Claude sedang menelusuri berita dan sumber resmi, lalu merangkumnya untuk para agen.' : 'RASI mengumpulkan berita terbaru dan Wikipedia, lalu AI merangkumnya untuk para agen.', true)); return v; }
+    if (run.research || (run.sources || []).length) v.append(researchCard(run));
     if (run.status === 'running' && run.stage === 'graph' && !(run.entities || []).length) { v.append(progressCard(run), waiting('Membaca bahan', 'AI sedang mencari tokoh, lembaga, tempat, kebijakan, dan hubungan di antaranya.', true)); return v; }
     const ents = run.entities || [];
     if (!ents.length) {
@@ -988,15 +1009,20 @@
     chips.append(chip('Semua', 0)); for (let r = 1; r <= R; r++) chips.append(chip(`Putaran ${r}`, r));
     const sort = el('div', 'segmented small');
     [['new', 'Terbaru'], ['old', 'Kronologis'], ['top', 'Terpopuler']].forEach(([k, l]) => { const b = button('', l, () => { S.sort = k; renderWork(true); }); b.setAttribute('aria-checked', String(S.sort === k)); b.setAttribute('role', 'radio'); sort.append(b); });
-    bar.append(chips, sort);
+    const search = el('label', 'search-field'); search.append(icon('search'));
+    const qi = el('input'); qi.id = 'feed-q'; qi.type = 'search'; qi.placeholder = 'Cari kata dalam unggahan'; qi.value = S.q; qi.dataset.keep = '1';
+    qi.addEventListener('input', () => { S.q = qi.value; S.limit = 60; renderWork(true); });
+    search.append(qi);
+    bar.append(chips, search, sort);
     v.append(bar);
     if (S.agent) { const f = el('div', 'filter-pill'); f.append(avatar(run, S.agent, 'xs'), el('span', '', `Hanya unggahan ${S.agent}`), button('icon-btn small', icon('x'), () => { S.agent = null; renderWork(true); }, 'Hapus filter')); v.append(f); }
     const byId = new Map(all.map((p) => [p.id, p]));
-    let list = all.filter((p) => (!S.round || p.round === S.round) && (!S.agent || p.agent === S.agent));
+    const needle = S.q.trim().toLowerCase();
+    let list = all.filter((p) => (!S.round || p.round === S.round) && (!S.agent || p.agent === S.agent) && (!needle || `${p.agent} ${p.text}`.toLowerCase().includes(needle)));
     const score = (p) => (p.likes || []).length * 2 + all.filter((x) => x.reply_to === p.id || x.repost_of === p.id).length * 3;
     if (S.sort === 'new') list = [...list].reverse(); else if (S.sort === 'top') list = [...list].sort((a, b) => score(b) - score(a) || b.id - a.id);
     const feed = el('div', 'feed');
-    if (run.status === 'running' && stageIndex(run) === 2 && S.sort === 'new') { const t = el('div', 'typing'); t.append(el('span', 'dots'), el('span', '', 'Agen sedang menulis')); t.firstChild.append(el('i'), el('i'), el('i')); feed.append(t); }
+    if (run.status === 'running' && stageIndex(run) === 2 && S.sort === 'new') { const t = el('div', 'typing'); t.append(el('span', 'shimmer-text', `Agen sedang menulis putaran ${Math.max(1, maxRound(run) + (run.stage === 'simulating' ? 0 : 1))}`)); feed.append(t); }
     const inj = (run.injections || []).filter((x) => !S.round || x.round === S.round);
     const injCard = (x) => { const c = el('div', 'inject-card'); c.append(icon('bolt'), el('div')); c.lastChild.append(el('b', '', `Kejadian disisipkan, putaran ${x.round}`), el('p', '', x.text)); return c; };
     const shown = list.slice(0, S.limit);
@@ -1011,7 +1037,7 @@
       });
       inj.forEach((x, i) => { if (!placed.has(i)) feed.append(injCard(x)); });
     }
-    if (!list.length) feed.append(el('p', 'muted center', 'Tidak ada unggahan untuk pilihan ini.'));
+    if (!list.length) feed.append(el('p', 'muted center pad', needle ? `Tidak ada unggahan berisi "${S.q.trim()}".` : 'Tidak ada unggahan untuk pilihan ini.'));
     v.append(feed);
     if (list.length > S.limit) v.append(button('btn btn-secondary more', `Tampilkan ${Math.min(60, list.length - S.limit)} lagi`, () => { S.limit += 60; renderWork(true); }));
     return v;
@@ -1046,10 +1072,8 @@
     }
     const tools = el('div', 'head-tools');
     tools.append(button('icon-btn', icon('copy'), async () => { try { await navigator.clipboard.writeText(run.report); toast('Laporan disalin.', 'ok'); } catch (e) { toast('Gagal menyalin.', 'bad'); } }, 'Salin laporan'));
-    tools.append(button('icon-btn', icon('download'), () => {
-      const blob = new Blob([`# ${run.title}\n\n${run.question}\n\n${run.report}\n`], { type: 'text/markdown' });
-      const a = el('a'); a.href = URL.createObjectURL(blob); a.download = `RASI ${run.title.replace(/[\\/:*?"<>|]/g, '')}.md`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    }, 'Unduh laporan (.md)'));
+    tools.append(button('icon-btn', icon('print'), () => printReport(run), 'Cetak atau simpan sebagai PDF'));
+    tools.append(button('btn btn-secondary btn-sm', [icon('download'), el('span', '', 'Ekspor')], (e) => exportMenu(e.currentTarget, run), 'Ekspor laporan dan data'));
     v.append(viewHead('Laporan prediksi', run.title, tools));
     const c = counts(run);
     const m = el('div', 'metrics'); m.append(metric((run.personas || []).length, 'Agen', 'tone-0'), metric(maxRound(run), 'Putaran', 'tone-3'), metric(c.total, 'Unggahan', 'tone-1'), metric(c.likes, 'Suka', 'tone-4'));
@@ -1065,8 +1089,65 @@
     const ask = el('section', 'card ask-card');
     ask.append(el('b', '', 'Ada yang ingin ditanyakan?'), el('p', '', 'Tanya agen laporan tentang alasan di balik prediksi, atau ajak bicara agen tertentu.'));
     ask.append(button('btn btn-primary', [icon('chat'), el('span', '', 'Tanya agen laporan')], () => openChat('report')));
+    if ((run.sources || []).length) v.append(researchCard(run));
+    v.append(methodCard(run));
     v.append(ask, el('p', 'disclaimer', 'Hasil ini adalah gambaran kemungkinan dari simulasi AI, bukan survei atau kepastian.'));
     return v;
+  }
+  function methodCard(run) {
+    const c = el('section', 'card method-card');
+    c.append(el('h3', 'card-title', 'Metode dan keterbatasan'));
+    const dl = el('dl', 'kv');
+    const row = (k, v2) => { dl.append(el('dt', '', k), el('dd', '', v2)); };
+    row('Mesin AI', PROVIDER_NAME[run.provider] || run.provider);
+    row('Dunia simulasi', `${(run.personas || []).length} agen, ${maxRound(run)} putaran, ${counts(run).total} unggahan`);
+    row('Permintaan AI', fmt(run.calls || 0));
+    row('Bahan', [(run.docs || []).length ? `${run.docs.length} dokumen` : '', run.context ? 'teks tempelan' : '', run.web ? `riset internet (${(run.sources || []).length} sumber)` : '', (run.attachments || []).length ? `${run.attachments.length} proyeksi data` : ''].filter(Boolean).join(', ') || 'Pertanyaan saja');
+    row('Dibuat', formatDate(run.created_at, true));
+    c.append(dl);
+    c.append(el('p', 'fine', 'Agen adalah tokoh rekaan yang dibentuk AI dari bahan. Sikap dan unggahan mereka adalah simulasi, bukan pendapat orang sungguhan. Hasil dapat berbeda bila dijalankan ulang. Gunakan sebagai bahan diskusi dan perencanaan skenario, bukan pengganti survei, kajian lapangan, atau data resmi.'));
+    return c;
+  }
+  function saveFile(name, text, type) {
+    const blob = new Blob([text], { type });
+    const a = el('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  const fileBase = (t) => `RASI ${clean(t).replace(/[\\/:*?"<>|]/g, '').slice(0, 80)}`;
+  const csvCell = (v) => { const x = String(v ?? ''); return /[",\n;]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+  function exportMenu(anchor, run) {
+    const items = [
+      ['Laporan (Markdown)', () => saveFile(`${fileBase(run.title)}.md`, `# ${run.title}\n\n**Pertanyaan:** ${run.question}\n\n${run.report}\n${(run.sources || []).length ? `\n## Sumber\n${run.sources.map((x, i) => `[S${i + 1}] ${x.title}, ${x.publisher || hostOf(x.url)}${x.date ? `, ${x.date}` : ''}. ${x.url}`).join('\n')}\n` : ''}`, 'text/markdown')],
+      ['Unggahan agen (CSV)', () => saveFile(`${fileBase(run.title)} unggahan.csv`, '\ufeff' + [['id', 'putaran', 'agen', 'peran', 'sikap', 'jenis', 'membalas', 'menyebarkan', 'suka', 'teks'].join(','), ...posts(run).map((p) => { const pp = persona(run, p.agent) || {}; return [p.id, p.round, p.agent, pp.role, pp.stance, p.kind, p.reply_to || '', p.repost_of || '', (p.likes || []).length, p.text].map(csvCell).join(','); })].join('\n'), 'text/csv')],
+      ['Agen dan persona (CSV)', () => saveFile(`${fileBase(run.title)} agen.csv`, '\ufeff' + [['nama', 'peran', 'sikap', 'entitas', 'latar'].join(','), ...(run.personas || []).map((p) => [p.name, p.role, p.stance, p.entity, p.background].map(csvCell).join(','))].join('\n'), 'text/csv')],
+      ['Seluruh data (JSON)', () => saveFile(`${fileBase(run.title)}.json`, JSON.stringify(run, null, 2), 'application/json')]
+    ];
+    popMenu(anchor, items);
+  }
+  function popMenu(anchor, items) {
+    document.querySelectorAll('.menu').forEach((m) => m.remove());
+    const m = el('div', 'menu glass'); const r = anchor.getBoundingClientRect();
+    items.forEach(([label, fn]) => m.append(button('menu-item', label, () => { m.remove(); fn(); })));
+    document.body.append(m);
+    const w = m.offsetWidth;
+    m.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w))}px`; m.style.top = `${r.bottom + 6}px`;
+    setTimeout(() => document.addEventListener('pointerdown', function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('pointerdown', off); } }), 0);
+  }
+  function printReport(run) {
+    const area = el('div', 'print-area');
+    const h = el('header', 'print-head'); const logo = el('img'); logo.src = '/logo.svg'; logo.alt = '';
+    const ht = el('div'); ht.append(el('b', '', 'RASI Bengkulu'), el('span', '', `Laporan simulasi, ${formatDate(run.created_at, true)}`));
+    h.append(logo, ht);
+    area.append(h, el('h1', '', run.title), el('p', 'print-q', run.question));
+    area.append(renderMarkdown(run.report));
+    if ((run.sources || []).length) {
+      area.append(el('h3', '', 'Sumber'));
+      const ol = el('ol', 'print-src'); run.sources.forEach((x) => ol.append(el('li', '', `${x.title}, ${x.publisher || hostOf(x.url)}${x.date ? `, ${x.date}` : ''}. ${x.url}`))); area.append(ol);
+    }
+    area.append(methodCard(run));
+    document.body.append(area); document.body.classList.add('printing');
+    const done = () => { area.remove(); document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    setTimeout(() => window.print(), 80);
   }
 
   const SUGGEST = {
@@ -1082,7 +1163,7 @@
       const b = button(`chat-target${S.chatTarget === id ? ' is-on' : ''}`, [], () => { S.chatTarget = id; renderWork(false); });
       const info = el('span', 'ct-info'); info.append(el('b', '', short(label, 20)), el('span', '', short(sub, 24)));
       b.append(av, info);
-      const n = ((run.chats || {})[id] || []).length; if (n) b.append(el('span', 'ct-count', String(n / 2 | 0)));
+      const n = ((run.chats || {})[id] || []).length; if (n) b.append(el('span', 'ct-count', `${n / 2 | 0} pesan`));
       return b;
     };
     const rlogo = el('span', 'avatar report-av'); const img = el('img'); img.src = '/logo.svg'; img.alt = ''; rlogo.append(img);
@@ -1109,7 +1190,7 @@
       const bub = el('div', 'bubble'); if (m.role === 'user') bub.textContent = clean(m.text); else bub.append(renderMarkdown(m.text));
       row.append(bub); thread.append(row);
     });
-    if (S.chatBusy && S.chatPending && S.chatPending.target === target) { const row = el('div', 'msg them'); const t = el('div', 'bubble typing-bubble'); t.append(el('i'), el('i'), el('i')); row.append(t); thread.append(row); }
+    if (S.chatBusy && S.chatPending && S.chatPending.target === target) { const row = el('div', 'msg them'); const t = el('div', 'bubble typing-bubble'); t.append(el('span', 'shimmer-text', p ? `${p.name} sedang mengetik` : 'Agen laporan sedang menyusun jawaban')); row.append(t); thread.append(row); }
     v.append(thread);
     const form = el('form', 'chat-input');
     const ta = el('textarea'); ta.id = 'chat-text'; ta.rows = 1; ta.maxLength = 2000; ta.dataset.keep = '1';
@@ -1154,7 +1235,7 @@
     workBody.querySelectorAll('[data-keep]').forEach((x) => { keep[x.id] = { v: x.value, f: document.activeElement === x, s: x.selectionStart, e: x.selectionEnd }; });
     let view;
     const run = S.run;
-    if (!run) view = S.loaded ? viewWelcome() : el('div');
+    if (!run) view = S.loaded ? viewEmpty() : el('div');
     else view = ({ graf: viewGraf, lingkungan: viewLingkungan, simulasi: viewSimulasi, laporan: viewLaporan, interaksi: viewInteraksi })[S.step](run);
     workBody.replaceChildren(view);
     workBody.classList.toggle('is-chat', !!run && S.step === 'interaksi');
@@ -1164,8 +1245,11 @@
   function goStep(id) { S.step = id; renderStepper(); renderWork(false); if (id !== 'interaksi') workBody.scrollTop = 0; }
   function renderTop() {
     const run = S.run;
-    $('#run-title').textContent = run ? clean(run.title) : 'Riwayat simulasi';
-    $('#run-dot').className = `run-switch-dot${run ? ` is-${run.status}` : ''}`;
+    $('#run-title').textContent = run ? clean(run.title) : 'Simulasi';
+    const b = $('#run-badge'); b.hidden = !run;
+    if (run) { b.className = `badge s-${run.status}`; b.textContent = run.status === 'running' ? `${STATUS.running} ${run.progress || 0}%` : STATUS[run.status] || run.status; }
+    $('#run-meta').textContent = run ? `${PROVIDER_NAME[run.provider] || run.provider}, ${formatDate(run.created_at)}` : '';
+    const ns = $('#nav-sim-state'); ns.textContent = run && run.status === 'running' ? `${run.progress || 0}%` : ''; ns.hidden = !ns.textContent;
     document.title = run ? `${clean(run.title)}, RASI Bengkulu` : 'RASI Bengkulu';
   }
   function renderAll(opts = {}) {
@@ -1178,11 +1262,13 @@
   /* ------------------------------------------------------------------ */
   async function loadHistory() {
     try { const d = await api('/api/runs'); S.runs = d.runs || []; } catch (e) { S.runs = []; }
-    renderHistory();
+    renderRecent();
+    const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#page-home') && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+    if (S.page === 'home' && S.loaded && !typing) renderHome();
   }
   async function loadProviders() {
     try { const d = await api('/api/providers'); S.providers = d.providers || []; } catch (e) { S.providers = []; }
-    renderProviders();
+    renderProviders(); renderProviderStatus();
   }
   function schedule() {
     clearTimeout(S.timer);
@@ -1202,14 +1288,15 @@
         const typing = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.keep;
         renderTop(); renderStepper(); renderViz();
         if (!(typing && S.step === 'interaksi')) renderWork(true);
-        if (statusChanged) { loadHistory(); if (run.status === 'completed') toast('Simulasi selesai. Laporan siap dibaca.', 'ok'); else if (run.status === 'failed') toast('Simulasi gagal. Lihat keterangan di panel kanan.', 'bad'); }
+        if (statusChanged || run.status === 'running') loadHistory();
+        if (statusChanged) { if (run.status === 'completed') toast('Simulasi selesai. Laporan siap dibaca.', 'ok'); else if (run.status === 'failed') toast('Simulasi gagal. Lihat keterangan di panel kanan.', 'bad'); }
         if (Graph.selected) { /* keep card fresh */ }
       }
     } catch (e) { /* retry on next tick */ }
     schedule();
   }
   async function openRun(id) {
-    closeHistory(); stopReplay();
+    stopReplay();
     S.runId = id; S.run = null; S.sig = ''; S.stepManual = false; S.vizManual = false; S.round = 0; S.agent = null; S.limit = 60; S.replay = null; S.chatTarget = 'report';
     localStorage.setItem('rasi-last', id);
     try {
@@ -1219,12 +1306,12 @@
       S.viz = run.status === 'running' ? (stageIndex(run) >= 2 && posts(run).length ? 'network' : 'knowledge') : (saved || ((run.entities || []).length ? 'knowledge' : 'network'));
       if (S.viz === 'knowledge' && !(run.entities || []).length && posts(run).length) S.viz = 'network';
     } catch (e) { toast(e.message, 'bad'); S.runId = null; }
-    closeCard(); renderAll(); renderHistory(); schedule();
+    closeCard(); go('sim'); schedule();
   }
   function goHome() {
     clearTimeout(S.timer); stopReplay();
     S.runId = null; S.run = null; S.sig = ''; localStorage.removeItem('rasi-last');
-    closeCard(); renderAll(); renderHistory();
+    closeCard(); renderAll(); go('home');
   }
   async function cancelRun() {
     if (!S.run || !confirm('Hentikan simulasi ini? Hasil yang sudah ada tetap tersimpan.')) return;
@@ -1238,82 +1325,242 @@
     } catch (e) { toast(e.message, 'bad'); }
   }
 
-  /* History */
-  const pop = $('#history-pop'), switcher = $('#run-switch');
-  function closeHistory() { pop.hidden = true; switcher.setAttribute('aria-expanded', 'false'); }
-  function renderHistory() {
-    const list = $('#history-list'); list.replaceChildren();
-    if (!S.runs.length) { list.append(el('p', 'history-empty', 'Belum ada simulasi. Buat yang pertama.')); return; }
-    S.runs.forEach((r) => {
-      const row = el('div', `history-item${r.id === S.runId ? ' is-current' : ''}`);
-      const main = button('history-main', [], () => openRun(r.id));
-      main.append(el('span', `status-dot is-${r.status}`), el('span', 'history-title', r.title));
-      const meta = el('span', 'history-meta', `${STATUS[r.status] || r.status}, ${formatDate(r.created_at)}, ${r.agents} agen${r.posts ? `, ${r.posts} unggahan` : ''}`);
-      main.append(meta);
-      row.append(main);
-      if (r.status !== 'running') row.append(button('icon-btn small history-del', icon('trash'), async (e) => {
-        e.stopPropagation();
-        if (!confirm(`Hapus simulasi "${clean(r.title)}"? Tindakan ini tidak bisa dibatalkan.`)) return;
-        try { await api(`/api/runs/${r.id}`, { method: 'DELETE' }); if (S.runId === r.id) goHome(); await loadHistory(); toast('Simulasi dihapus.'); } catch (err) { toast(err.message, 'bad'); }
-      }, 'Hapus simulasi'));
-      list.append(row);
+  async function deleteRun(r) {
+    if (!confirm(`Hapus simulasi "${clean(r.title)}"? Tindakan ini tidak bisa dibatalkan.`)) return;
+    try { await api(`/api/runs/${r.id}`, { method: 'DELETE' }); if (S.runId === r.id) { S.runId = null; S.run = null; S.sig = ''; localStorage.removeItem('rasi-last'); } await loadHistory(); toast('Simulasi dihapus.'); }
+    catch (err) { toast(err.message, 'bad'); }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Pages and navigation                                                */
+  /* ------------------------------------------------------------------ */
+  const PAGES = ['home', 'sim', 'forecast', 'settings', 'help'];
+  function go(page, opts = {}) {
+    if (!PAGES.includes(page)) page = 'home';
+    const changed = S.page !== page;
+    S.page = page; localStorage.setItem('rasi-page', page);
+    document.querySelectorAll('.page').forEach((x) => { x.hidden = x.dataset.page !== page; });
+    document.querySelectorAll('#side-nav [data-page]').forEach((b) => b.classList.toggle('is-on', b.dataset.page === page));
+    if (page === 'home') renderHome();
+    else if (page === 'sim') renderAll();
+    else if (page === 'settings') openSettings();
+    else if (page === 'forecast' && window.RASI.forecast) window.RASI.forecast.show(opts);
+    const pg = document.querySelector(`.page[data-page="${page}"]`);
+    if (changed && pg) { pg.scrollTop = 0; pg.classList.remove('page-in'); void pg.offsetWidth; pg.classList.add('page-in'); }
+    renderRecent();
+  }
+  document.querySelectorAll('#side-nav [data-page]').forEach((b) => b.addEventListener('click', () => go(b.dataset.page)));
+  $('#brand').addEventListener('click', () => go('home'));
+
+  function renderRecent() {
+    const box = $('#recent-list'); if (!box) return; box.replaceChildren();
+    const cur = window.RASI && window.RASI.forecast ? window.RASI.forecast.current() : null;
+    const items = [...S.runs.map((r) => ({ type: 'sim', id: r.id, title: r.title, at: r.created_at, status: r.status, progress: r.progress })),
+      ...S.forecasts.map((f) => ({ type: 'fc', id: f.id, title: f.title, at: f.created_at }))]
+      .sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 8);
+    if (!items.length) { box.append(el('p', 'recent-empty', 'Belum ada pekerjaan tersimpan.')); return; }
+    items.forEach((it) => {
+      const on = it.type === 'sim' ? (S.page === 'sim' && it.id === S.runId) : (S.page === 'forecast' && cur === it.id);
+      const b = button(`recent${on ? ' is-on' : ''}`, [], () => (it.type === 'sim' ? openRun(it.id) : go('forecast', { id: it.id })));
+      b.append(icon(it.type === 'sim' ? 'graph' : 'chart'));
+      const t = el('span', 'recent-text');
+      t.append(el('span', 'recent-title', it.title), el('span', `recent-meta${it.status === 'running' ? ' live' : ''}`, it.type === 'sim' ? (it.status === 'running' ? `Berjalan ${it.progress || 0}%` : `${STATUS[it.status] || ''}, ${formatDate(it.at)}`) : `Proyeksi, ${formatDate(it.at)}`));
+      b.append(t); box.append(b);
     });
   }
-  switcher.addEventListener('click', () => {
-    if (!pop.hidden) { closeHistory(); return; }
-    const r = switcher.getBoundingClientRect();
-    pop.style.setProperty('--pop-left', `${Math.max(8, r.left)}px`);
-    pop.hidden = false; switcher.setAttribute('aria-expanded', 'true'); loadHistory();
-  });
-  document.addEventListener('pointerdown', (e) => { if (!pop.hidden && !pop.contains(e.target) && !switcher.contains(e.target)) closeHistory(); });
-  $('#history-new').addEventListener('click', () => { closeHistory(); openSetup(); });
-  $('#brand').addEventListener('click', goHome);
+
+  /* Home */
+  const greeting = () => { const h = new Date().getHours(); return h < 4 || h >= 19 ? 'Selamat malam' : h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : 'Selamat sore'; };
+  const ASK_EXAMPLES = ['Apa dampak pergantian wakil presiden bagi kebijakan daerah?', 'Bagaimana reaksi warga jika harga beras naik menjelang Ramadan?', 'Apa tanggapan publik terhadap rencana relokasi warga bantaran sungai?'];
+  const SCALES = [['6,2', 'Cepat'], ['10,3', 'Seimbang'], ['16,5', 'Mendalam']];
+  function scaleControl(value, onPick) {
+    const seg = el('div', 'segmented small'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', 'Skala simulasi');
+    SCALES.forEach(([v, l]) => {
+      const b = button('', l, () => { seg.querySelectorAll('button').forEach((x) => x.setAttribute('aria-checked', String(x === b))); onPick(v); });
+      const [a, r] = v.split(','); b.title = `${a} agen, ${r} putaran`; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(v === value)); seg.append(b);
+    });
+    return seg;
+  }
+  function renderHome() {
+    const page = $('#page-home');
+    const focused = document.activeElement && document.activeElement.id === 'home-ask';
+    const inner = el('div', 'page-inner');
+    const hero = el('header', 'home-hero');
+    hero.append(el('span', 'eyebrow', greeting()), el('h1', '', 'Apa yang ingin Anda pahami hari ini?'), el('p', '', 'Tanyakan isu terbaru atau rencana kebijakan. Agen AI dengan beragam kepentingan akan membahasnya, lalu RASI menyusun laporan prediksi lengkap dengan sumbernya.'));
+    inner.append(hero);
+    const ask = el('form', 'ask glass');
+    const ta = el('textarea'); ta.id = 'home-ask'; ta.rows = 2; ta.maxLength = 2000; ta.value = S.homeQuery;
+    ta.placeholder = 'Tulis pertanyaan, misalnya: Apa dampak pergantian wakil presiden bagi daerah?';
+    ta.addEventListener('input', () => { S.homeQuery = ta.value; });
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask.requestSubmit(); } });
+    const bar = el('div', 'ask-bar');
+    const web = el('label', 'toggle'); const wi = el('input'); wi.type = 'checkbox'; wi.checked = S.homeWeb; wi.addEventListener('change', () => { S.homeWeb = wi.checked; });
+    const tr = el('span', 'toggle-track'); tr.append(el('span')); web.append(wi, tr, el('span', 'toggle-text', 'Cari konteks dari internet'));
+    const sendBtn = button('btn btn-primary', [el('span', '', 'Diskusikan'), icon('arrow')]); sendBtn.type = 'submit';
+    bar.append(web, scaleControl(S.homeScale, (v) => { S.homeScale = v; }), el('span', 'grow'), button('btn btn-plain btn-sm', 'Atur detail', () => openSetup({ question: ta.value.trim(), web: wi.checked, scale: S.homeScale })), sendBtn);
+    ask.append(ta, bar);
+    ask.addEventListener('submit', (e) => { e.preventDefault(); quickStart(ta.value.trim(), wi.checked, S.homeScale, sendBtn); });
+    inner.append(ask);
+    const ex = el('div', 'ask-examples');
+    ASK_EXAMPLES.forEach((q) => ex.append(button('chip', q, () => { ta.value = q; S.homeQuery = q; ta.focus(); })));
+    inner.append(ex);
+    const tiles = el('div', 'tiles');
+    tiles.append(tile('Simulasi kebijakan', 'Uji rancangan kebijakan dengan dokumen Anda sendiri.', 'sim', () => openSetup({ web: false })));
+    tiles.append(tile('Proyeksi data', 'Unggah tabel Excel, lihat perkiraan angka ke depan dengan TimesFM.', 'fc', () => go('forecast', { create: true })));
+    tiles.append(tile('Panduan', 'Cara membaca hasil, batasan, dan tips memakai RASI.', 'help', () => go('help')));
+    inner.append(tiles);
+    inner.append(simTable());
+    if (window.RASI.forecast) inner.append(window.RASI.forecast.table());
+    const eng = el('div', 'engine-line');
+    eng.append(el('span', 'engine-cap', 'Mesin AI'));
+    S.providers.forEach((p) => { const x = el('span', `engine-item${p.available ? ' ok' : ''}`); x.append(el('b', '', p.label), el('span', '', p.available ? 'Siap' : 'Belum siap')); eng.append(x); });
+    eng.append(button('link-btn', 'Atur', () => go('settings')));
+    inner.append(eng);
+    page.replaceChildren(inner);
+    if (focused) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  }
+  function tile(title, text, kind, fn) {
+    const t = button('tile glass', [], fn);
+    const art = svgEl('svg', { viewBox: '0 0 120 56', class: `tile-art art-${kind}`, 'aria-hidden': 'true' });
+    if (kind === 'sim') {
+      const pts = [[18, 28], [48, 12], [52, 42], [84, 22], [102, 44], [96, 8]];
+      [[0, 1], [0, 2], [1, 3], [2, 3], [3, 4], [3, 5], [1, 2]].forEach(([a, b]) => art.append(svgEl('line', { x1: pts[a][0], y1: pts[a][1], x2: pts[b][0], y2: pts[b][1], class: 'a-line' })));
+      pts.forEach(([x, y], i) => { const k = i === 3 ? 6 : 4; art.append(svgEl('rect', { x: x - k, y: y - k, width: 2 * k, height: 2 * k, rx: i === 3 ? 3.5 : 2.5, class: `a-node n${i % 4}` })); });
+    } else if (kind === 'fc') {
+      art.append(svgEl('path', { d: 'M70 30 L84 20 L98 26 L114 12 L114 34 L98 42 L84 38 L70 34 Z', class: 'a-band' }));
+      art.append(svgEl('polyline', { points: '6,44 18,38 30,41 42,30 54,33 70,32', class: 'a-hist' }));
+      art.append(svgEl('polyline', { points: '70,32 84,29 98,34 114,23', class: 'a-fc' }));
+      art.append(svgEl('line', { x1: 70, y1: 6, x2: 70, y2: 52, class: 'a-now' }));
+    } else {
+      [[8, 14, 70], [8, 24, 96], [8, 34, 84], [8, 44, 52]].forEach(([x, y, w], i) => art.append(svgEl('rect', { x, y, width: w, height: 4, rx: 2, class: `a-text${i === 0 ? ' strong' : ''}` })));
+    }
+    t.append(art, el('b', '', title), el('span', '', text));
+    return t;
+  }
+  function emptyRow(text) { return el('p', 'table-empty', text); }
+  function simTable() {
+    const sec = el('section', 'home-sec');
+    const head = el('div', 'sec-head'); head.append(el('h2', '', 'Simulasi'));
+    const search = el('label', 'search-field'); search.append(icon('search'));
+    const si = el('input'); si.type = 'search'; si.placeholder = 'Cari simulasi'; si.value = S.homeFilter || ''; search.append(si);
+    if (S.runs.length > 4) head.append(search);
+    sec.append(head);
+    const wrap = el('div', 'table-wrap glass');
+    const draw = () => {
+      S.homeFilter = si.value; const q = si.value.trim().toLowerCase();
+      wrap.replaceChildren();
+      if (!S.runs.length) { wrap.append(emptyRow('Belum ada simulasi. Tulis pertanyaan di atas untuk memulai yang pertama.')); return; }
+      const list = S.runs.filter((r) => !q || `${r.title} ${r.question || ''}`.toLowerCase().includes(q));
+      const t = el('table', 'table'); const th = el('thead'); const hr = el('tr');
+      [['Judul', ''], ['Status', ''], ['Mesin', 'hide-sm'], ['Skala', 'hide-sm'], ['Dibuat', ''], ['', '']].forEach(([h, c]) => hr.append(el('th', c, h))); th.append(hr);
+      const tb = el('tbody');
+      list.forEach((r) => {
+        const row = el('tr', 'row-link'); row.tabIndex = 0;
+        row.addEventListener('click', () => openRun(r.id)); row.addEventListener('keydown', (e) => { if (e.key === 'Enter') openRun(r.id); });
+        const tdT = el('td', 'td-title'); tdT.append(el('b', '', r.title)); if (r.question) tdT.append(el('span', '', short(r.question, 110)));
+        const tdS = el('td'); const bd = badge(r.status); if (r.status === 'running') bd.textContent = `Berjalan ${r.progress || 0}%`; tdS.append(bd);
+        const tdA = el('td', 'td-act');
+        if (r.status !== 'running') tdA.append(button('icon-btn small', icon('trash'), (e) => { e.stopPropagation(); deleteRun(r); }, 'Hapus simulasi'));
+        row.append(tdT, tdS, el('td', 'hide-sm', `${PROVIDER_NAME[r.provider] || r.provider || ''}${r.web ? ', internet' : ''}`), el('td', 'num hide-sm', `${r.agents} agen${r.rounds ? `, ${r.rounds} putaran` : ''}`), el('td', 'num', formatDate(r.created_at)), tdA);
+        tb.append(row);
+      });
+      t.append(th, tb); wrap.append(t);
+      if (!list.length) wrap.append(emptyRow(`Tidak ada simulasi berisi "${si.value.trim()}".`));
+    };
+    si.addEventListener('input', draw); draw();
+    sec.append(wrap); return sec;
+  }
+  const titleFrom = (q) => { const t = clean(q).replace(/[?!.]+$/, '').replace(/^(apa|bagaimana|mengapa|kenapa|siapa|seberapa|apakah)\s+/i, ''); const w = t.split(/\s+/).slice(0, 9).join(' '); return (w.charAt(0).toUpperCase() + w.slice(1)).slice(0, 120) || 'Simulasi baru'; };
+  function pickProvider() {
+    const saved = localStorage.getItem('rasi-provider');
+    const avail = S.providers.filter((p) => p.available);
+    return (avail.find((p) => p.id === saved) || avail[0] || {}).id;
+  }
+  async function quickStart(question, web, scale, btn) {
+    if (!question) { toast('Tulis pertanyaan lebih dulu.', 'bad'); const t = $('#home-ask'); if (t) t.focus(); return; }
+    if (!web) { openSetup({ question, web, scale }); return; }
+    const provider = pickProvider();
+    if (!provider) { toast('Belum ada mesin AI yang siap. Atur di Pengaturan.', 'bad'); go('settings'); return; }
+    const [agents, rounds] = scale.split(',').map(Number);
+    btn.disabled = true;
+    try {
+      const d = await api('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: titleFrom(question), question, context: '', provider, agents, rounds, docs: [], web: true, forecasts: [] }) });
+      S.homeQuery = ''; await loadHistory(); openRun(d.id);
+    } catch (e) { toast(e.message, 'bad'); }
+    btn.disabled = false;
+  }
 
   /* ------------------------------------------------------------------ */
   /* Setup sheet                                                         */
   /* ------------------------------------------------------------------ */
   const form = $('#simulation-form'), dialog = $('#setup-dialog'), errorBox = $('#form-error');
   function showError(msg) { errorBox.textContent = clean(msg); errorBox.hidden = !msg; if (msg) errorBox.scrollIntoView({ block: 'nearest' }); }
-  function openSetup(example) {
-    closeHistory(); showError('');
-    if (example) { $('#title').value = example.title; $('#question').value = example.question; $('#context').value = example.context; }
-    renderDocs(); renderProviders(); updateEstimate();
+  function setScale(v) { const [a, r] = v.split(','); $('#agents').value = a; $('#rounds').value = r; updateEstimate(); }
+  function syncScale() {
+    const v = `${$('#agents').value},${$('#rounds').value}`;
+    document.querySelectorAll('#scale-presets [data-scale]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.scale === v)));
+  }
+  document.querySelectorAll('#scale-presets [data-scale]').forEach((b) => b.addEventListener('click', () => setScale(b.dataset.scale)));
+  async function openSetup(opts = {}) {
+    showError('');
+    if (opts.question) $('#question').value = opts.question;
+    if (opts.title) $('#title').value = opts.title;
+    if (opts.web != null) $('#web').checked = !!opts.web;
+    if (opts.scale) setScale(opts.scale);
+    if (opts.forecasts) S.attach = new Set(opts.forecasts);
+    try { const d = await api('/api/forecasts'); S.forecasts = d.forecasts || []; } catch (e) { /* keep */ }
+    renderDocs(); renderProviders(); renderAttach(); updateEstimate(); updateWebHint();
     if (!dialog.open) dialog.showModal();
-    setTimeout(() => (example ? $('#submit-button') : $('#title')).focus(), 60);
+    setTimeout(() => ($('#question').value ? $('#submit-button') : $('#question')).focus(), 60);
   }
   const ex = $('#examples');
-  EXAMPLES.forEach((e) => ex.append(button('chip', e.label, () => { $('#title').value = e.title; $('#question').value = e.question; $('#context').value = e.context; updateEstimate(); })));
+  EXAMPLES.forEach((e) => ex.append(button('chip', e.label, () => { $('#title').value = e.title; $('#question').value = e.question; $('#context').value = e.context; $('#web').checked = false; updateEstimate(); updateWebHint(); })));
+  function renderAttach() {
+    const box = $('#attach-box'), list = $('#attach-list'); list.replaceChildren();
+    box.hidden = !S.forecasts.length;
+    S.forecasts.slice(0, 12).forEach((f) => {
+      const on = S.attach.has(f.id);
+      const b = button(`chip attach${on ? ' is-on' : ''}`, [icon(on ? 'check' : 'chart'), el('span', '', short(f.title, 40))], () => { if (S.attach.has(f.id)) S.attach.delete(f.id); else S.attach.add(f.id); renderAttach(); });
+      b.setAttribute('aria-pressed', String(on)); list.append(b);
+    });
+  }
+  function updateWebHint() {
+    const prov = (form.querySelector('input[name=provider]:checked') || {}).value;
+    $('#web-hint').textContent = !$('#web').checked ? 'Mati. Agen hanya memakai bahan yang Anda berikan.' : prov === 'claude' ? 'Claude menelusuri web sendiri, ditambah berita terbaru dan Wikipedia. Hasilnya dibahas semua agen.' : 'Berita terbaru dan Wikipedia dirangkum lebih dulu, lalu dibahas semua agen.';
+  }
+  $('#web').addEventListener('change', () => { updateWebHint(); updateEstimate(); });
   function renderProviders() {
     const box = $('#provider-list'); if (!box) return; box.replaceChildren();
-    const saved = localStorage.getItem('rasi-provider');
-    const avail = S.providers.filter((p) => p.available);
-    const pick = (avail.find((p) => p.id === saved) || avail[0] || {}).id;
+    const pick = pickProvider();
+    const grp = el('div', 'group');
     S.providers.forEach((p) => {
       const row = el('label', `provider${p.available ? '' : ' is-off'}`);
       const input = el('input'); input.type = 'radio'; input.name = 'provider'; input.value = p.id; input.disabled = !p.available; input.checked = p.id === pick;
       const logo = el('span', `prov-logo p-${p.id}`, p.id === 'claude' ? 'C' : p.id === 'codex' ? 'G' : 'API');
       const info = el('span', 'prov-info'); info.append(el('b', '', p.label), el('span', '', p.detail));
       row.append(input, logo, info);
-      const badge = el('span', `prov-badge ${p.available ? 'ok' : ''}`, p.available ? 'Siap' : 'Belum siap');
-      row.append(badge);
-      if (p.id === 'custom') row.append(button('btn btn-secondary btn-sm', p.available ? 'Ubah' : 'Atur', (e) => { e.preventDefault(); openSettings(); }));
-      box.append(row);
+      row.append(el('span', `prov-badge ${p.available ? 'ok' : ''}`, p.available ? 'Siap' : 'Belum siap'));
+      if (p.id === 'custom') row.append(button('btn btn-secondary btn-sm', p.available ? 'Ubah' : 'Atur', (e) => { e.preventDefault(); dialog.close(); go('settings'); }));
+      grp.append(row);
     });
-    if (!avail.length) box.append(el('p', 'hint warn', 'Belum ada mesin AI yang siap. Masuk ke Claude Code atau Codex di komputer ini, atau atur API kustom.'));
+    box.append(grp);
+    if (!S.providers.some((p) => p.available)) box.append(el('p', 'hint warn', 'Belum ada mesin AI yang siap. Masuk ke Claude Code atau Codex di komputer ini, atau atur API kustom di Pengaturan.'));
   }
-  $('#provider-list').addEventListener('change', (e) => { if (e.target.name === 'provider') localStorage.setItem('rasi-provider', e.target.value); });
+  $('#provider-list').addEventListener('change', (e) => { if (e.target.name === 'provider') { localStorage.setItem('rasi-provider', e.target.value); updateWebHint(); } });
   function docChars() { return S.docs.reduce((a, d) => a + d.chars, 0) + $('#context').value.length; }
   function updateEstimate() {
     const agents = +$('#agents').value, rounds = +$('#rounds').value;
     $('#agents-value').textContent = agents; $('#rounds-value').textContent = rounds;
     for (const r of [$('#agents'), $('#rounds')]) r.style.setProperty('--p', `${(r.value - r.min) / (r.max - r.min) * 100}%`);
+    syncScale();
     const chars = docChars();
     $('#char-count').textContent = `${fmt(chars)} karakter bahan${S.docs.length ? ` dari ${S.docs.length} dokumen` : ''}`;
-    const g = clamp(Math.ceil(chars / 12000), 1, 3);
-    const calls = g + 1 + Math.ceil(agents / 5) * rounds + 1;
-    const lo = Math.max(1, Math.round(calls * 20 / 60)), hi = Math.max(2, Math.round(calls * 60 / 60));
+    const web = $('#web').checked;
+    const g = clamp(Math.ceil((chars + (web ? 4000 : 0)) / 12000), 1, 3);
+    const calls = (web ? 1 : 0) + g + 1 + Math.ceil(agents / 5) * rounds + 1;
+    const lo = Math.max(1, Math.round(calls * 20 / 60)), hi = Math.max(2, Math.round(calls * 60 / 60)) + (web ? 2 : 0);
     const box = $('#request-estimate'); box.replaceChildren();
-    box.append(el('b', '', `Sekitar ${calls} permintaan AI`), el('span', '', `Perkiraan waktu ${lo} sampai ${hi} menit. Satu permintaan melayani hingga lima agen sekaligus agar kuota langganan lebih hemat.`));
+    box.append(el('b', '', `Sekitar ${calls} permintaan AI, ${lo} sampai ${hi} menit`), el('span', '', 'Satu permintaan melayani hingga lima agen sekaligus agar kuota langganan lebih hemat.'));
   }
   ['agents', 'rounds', 'context'].forEach((id) => $(`#${id}`).addEventListener('input', updateEstimate));
   function renderDocs() {
@@ -1323,7 +1570,7 @@
       c.append(button('icon-btn small', icon('x'), () => { S.docs.splice(i, 1); renderDocs(); updateEstimate(); }, `Hapus ${d.name}`));
       box.append(c);
     });
-    if (S.uploading) { const c = el('div', 'doc-item is-loading'); c.append(el('span', 'spinner'), el('span', 'doc-name', `Membaca ${S.uploading} berkas...`)); box.append(c); }
+    if (S.uploading) { const c = el('div', 'doc-item is-loading'); const tr = el('span', 'mini-track'); tr.append(el('span')); c.append(tr, el('span', 'doc-name', `Membaca ${S.uploading} berkas...`)); box.append(c); }
   }
   async function addFiles(files) {
     for (const f of files) {
@@ -1347,17 +1594,18 @@
   window.addEventListener('drop', (e) => e.preventDefault());
   form.addEventListener('submit', async (e) => {
     e.preventDefault(); showError('');
-    const title = $('#title').value.trim(), question = $('#question').value.trim(), context = $('#context').value.trim();
+    const question = $('#question').value.trim(), context = $('#context').value.trim(), web = $('#web').checked;
+    const title = $('#title').value.trim() || titleFrom(question);
     const provider = (form.querySelector('input[name=provider]:checked') || {}).value;
-    if (!title) { showError('Isi judul simulasi.'); $('#title').focus(); return; }
-    if (!question) { showError('Tulis apa yang ingin diprediksi.'); $('#question').focus(); return; }
-    if (!context && !S.docs.length) { showError('Unggah dokumen atau tempel teks bahan.'); $('#context').focus(); return; }
+    const forecasts = [...S.attach].filter((id) => S.forecasts.some((f) => f.id === id));
+    if (!question) { showError('Tulis apa yang ingin dibahas atau diprediksi.'); $('#question').focus(); return; }
+    if (!context && !S.docs.length && !web && !forecasts.length) { showError('Aktifkan riset internet, unggah dokumen, tempel teks, atau lampirkan proyeksi.'); return; }
     if (S.uploading) { showError('Tunggu sampai semua berkas selesai dibaca.'); return; }
     if (!provider) { showError('Pilih mesin AI yang siap dipakai.'); return; }
     const btn = $('#submit-button'); btn.disabled = true; btn.textContent = 'Memulai...';
     try {
-      const d = await api('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, question, context, provider, agents: +$('#agents').value, rounds: +$('#rounds').value, docs: S.docs.map(({ name, text }) => ({ name, text })) }) });
-      dialog.close(); form.reset(); S.docs = []; updateEstimate();
+      const d = await api('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, question, context, provider, agents: +$('#agents').value, rounds: +$('#rounds').value, docs: S.docs.map(({ name, text }) => ({ name, text })), web, forecasts }) });
+      dialog.close(); form.reset(); S.docs = []; S.attach = new Set(); $('#web').checked = true; setScale('10,3');
       await loadHistory(); openRun(d.id);
     } catch (err) { showError(err.message); }
     btn.disabled = false; btn.textContent = 'Mulai simulasi';
@@ -1365,9 +1613,22 @@
   $('#close-setup').addEventListener('click', () => dialog.close());
   $('#cancel-setup').addEventListener('click', () => dialog.close());
   $('#new-simulation').addEventListener('click', () => openSetup());
+  dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
 
-  /* Settings sheet */
-  const sdlg = $('#settings-dialog'), sres = $('#settings-result');
+  /* ------------------------------------------------------------------ */
+  /* Settings page                                                       */
+  /* ------------------------------------------------------------------ */
+  const sres = $('#settings-result');
+  function renderProviderStatus() {
+    const box = $('#provider-status'); if (!box) return; box.replaceChildren();
+    S.providers.forEach((p) => {
+      const r = el('div', 'set-row');
+      const logo = el('span', `prov-logo p-${p.id}`, p.id === 'claude' ? 'C' : p.id === 'codex' ? 'G' : 'API');
+      const info = el('span', 'prov-info'); info.append(el('b', '', p.label), el('span', '', p.detail));
+      r.append(logo, info, el('span', `prov-badge ${p.available ? 'ok' : ''}`, p.available ? 'Siap' : 'Belum siap'));
+      box.append(r);
+    });
+  }
   function renderPresets() {
     const box = $('#preset-list'); box.replaceChildren();
     PRESETS.forEach((p) => box.append(button(`chip${S.preset === p.id ? ' is-on' : ''}`, p.label, () => {
@@ -1378,12 +1639,13 @@
   }
   async function openSettings() {
     sres.hidden = true;
+    loadProviders();
     try { const d = await api('/api/settings'); S.settings = d.custom; } catch (e) { S.settings = {}; }
     const c = S.settings || {};
     S.preset = c.preset || ''; $('#set-base').value = c.base_url || ''; $('#set-model').value = c.model || ''; $('#set-key').value = '';
     $('#set-key').placeholder = c.has_key ? 'Kunci tersimpan. Isi hanya jika ingin mengganti.' : 'Tempel kunci API';
     renderPresets();
-    if (!sdlg.open) sdlg.showModal();
+    if (window.RASI.forecast) window.RASI.forecast.engineCard();
   }
   async function saveSettings() {
     const body = { base_url: $('#set-base').value.trim(), model: $('#set-model').value.trim(), preset: S.preset, api_key: $('#set-key').value.trim() || null };
@@ -1393,7 +1655,7 @@
   }
   $('#settings-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await saveSettings(); sdlg.close(); toast('Pengaturan API disimpan.', 'ok'); if (!S.run) renderWork(); } catch (err) { sres.hidden = false; sres.className = 'settings-result bad'; sres.textContent = clean(err.message); }
+    try { await saveSettings(); sres.hidden = false; sres.className = 'settings-result ok'; sres.textContent = 'Pengaturan API disimpan.'; } catch (err) { sres.hidden = false; sres.className = 'settings-result bad'; sres.textContent = clean(err.message); }
   });
   $('#test-settings').addEventListener('click', async () => {
     const b = $('#test-settings'); b.disabled = true; b.textContent = 'Menguji...'; sres.hidden = true;
@@ -1401,10 +1663,6 @@
     catch (err) { sres.className = 'settings-result bad'; sres.textContent = clean(err.message); }
     sres.hidden = false; b.disabled = false; b.textContent = 'Simpan dan uji';
   });
-  $('#settings-btn').addEventListener('click', openSettings);
-  $('#help-btn').addEventListener('click', () => $('#help-dialog').showModal());
-  document.querySelectorAll('dialog [data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
-  document.querySelectorAll('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
 
   /* ------------------------------------------------------------------ */
   /* Controls                                                            */
@@ -1429,23 +1687,53 @@
   }
   document.querySelectorAll('#view-switch [data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
   setView(localStorage.getItem('rasi-view') || 'split');
-  $('#theme-toggle').addEventListener('click', () => {
-    const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = t; localStorage.setItem('rasi-theme', t);
-  });
+
+  /* Theme */
+  const media = matchMedia('(prefers-color-scheme: dark)');
+  function applyTheme(pref) {
+    if (!['auto', 'light', 'dark'].includes(pref)) pref = 'auto';
+    const t = pref === 'auto' ? (media.matches ? 'dark' : 'light') : pref;
+    document.documentElement.dataset.theme = t; localStorage.setItem('rasi-theme', pref);
+    document.querySelectorAll('#theme-switch [data-theme-pref]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.themePref === pref)));
+  }
+  document.querySelectorAll('#theme-switch [data-theme-pref]').forEach((b) => b.addEventListener('click', () => applyTheme(b.dataset.themePref)));
+  media.addEventListener('change', () => { if ((localStorage.getItem('rasi-theme') || 'auto') === 'auto') applyTheme('auto'); });
+  applyTheme(localStorage.getItem('rasi-theme') || 'auto');
+
+  /* Glass light: a soft highlight follows the pointer on glass surfaces. */
+  let glassRaf = 0, glassEvt = null;
+  document.addEventListener('pointermove', (e) => {
+    glassEvt = e; if (glassRaf) return;
+    glassRaf = requestAnimationFrame(() => {
+      glassRaf = 0; const t = glassEvt.target.closest && glassEvt.target.closest('.glass'); if (!t) return;
+      const r = t.getBoundingClientRect();
+      t.style.setProperty('--mx', `${glassEvt.clientX - r.left}px`); t.style.setProperty('--my', `${glassEvt.clientY - r.top}px`);
+    });
+  }, { passive: true });
+
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { if (!pop.hidden) closeHistory(); else if (!nodeCard.hidden) closeCard(); }
+    if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { document.querySelectorAll('.menu').forEach((m) => m.remove()); if (!nodeCard.hidden) closeCard(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); openSetup(); }
   });
 
-  /* Boot */
-  (async () => {
-    await Promise.all([loadProviders(), loadHistory()]);
+  /* Shared helpers for forecast.js */
+  window.RASI = {
+    el, svgEl, button, icon, api, toast, clean, fmt, short, formatDate, renderMarkdown, saveFile, fileBase, csvCell, popMenu, badge,
+    providers: () => S.providers, pickProvider, go, openSetup, page: () => S.page,
+    setForecasts(list) { S.forecasts = list; renderRecent(); },
+    forecasts: () => S.forecasts, refreshRecent: renderRecent, renderHome: () => { if (S.page === 'home') renderHome(); }
+  };
+
+  /* Boot: wait for forecast.js so the home page can show projections too. */
+  window.addEventListener('load', async () => {
+    await Promise.all([loadProviders(), loadHistory(), window.RASI.forecast ? window.RASI.forecast.load() : null]);
     S.loaded = true;
     const running = S.runs.find((r) => r.status === 'running');
     const last = localStorage.getItem('rasi-last');
-    const pick = running || S.runs.find((r) => r.id === last);
-    if (pick) openRun(pick.id); else renderAll();
+    const lastPage = localStorage.getItem('rasi-page');
+    const pick = running || (lastPage === 'sim' && S.runs.find((r) => r.id === last));
+    if (pick) openRun(pick.id);
+    else go(['forecast', 'settings', 'help'].includes(lastPage) ? lastPage : 'home');
     updateEstimate();
-  })();
+  });
 })();

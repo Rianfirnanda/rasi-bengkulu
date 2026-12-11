@@ -19,8 +19,9 @@ fn install(dir: &Path, shortcuts: bool) -> Result<(), Box<dyn std::error::Error>
     fs::write(dir.join("web/index.html"), include_bytes!("../../web/index.html"))?;
     fs::write(dir.join("web/style.css"), include_bytes!("../../web/style.css"))?;
     fs::write(dir.join("web/app.js"), include_bytes!("../../web/app.js"))?;
+    fs::write(dir.join("web/logo.svg"), include_bytes!("../../web/logo.svg"))?;
     if shortcuts {
-        let script = "$ErrorActionPreference='Stop'; $w=New-Object -ComObject WScript.Shell; $d=$env:RASI_INSTALL_DIR; $s=[Environment]::GetFolderPath('Programs'); $l=$w.CreateShortcut((Join-Path $s 'RASI Bengkulu.lnk')); $l.TargetPath=Join-Path $d 'RASI Bengkulu.exe'; $l.WorkingDirectory=$d; $l.Save()";
+        let script = "$ErrorActionPreference='Stop'; $w=New-Object -ComObject WScript.Shell; $d=$env:RASI_INSTALL_DIR; $s=[Environment]::GetFolderPath('Programs'); $l=$w.CreateShortcut((Join-Path $s 'RASI Bengkulu.lnk')); $l.TargetPath=Join-Path $d 'RASI Bengkulu.exe'; $l.WorkingDirectory=$d; $l.IconLocation=(Join-Path $d 'RASI Bengkulu.exe')+',0'; $l.Save()";
         let status = Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", script]).env("RASI_INSTALL_DIR", dir).status()?;
         if !status.success() { return Err("Gagal membuat pintasan menu Start".into()); }
     }

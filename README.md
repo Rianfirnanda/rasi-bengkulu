@@ -14,15 +14,17 @@ Simpan file aplikasi bersama folder `web/` dan `data/` agar riwayat serta piliha
 
 ## Menggunakan simulasi
 
-Isi judul, konteks, dan pertanyaan yang ingin disimulasikan. Pilih penyedia AI, jumlah agen, dan jumlah putaran, lalu mulai simulasi. Riwayat, konteks, dan hasil tersimpan sebagai file JSON biasa di folder `data/runs`, tanpa enkripsi khusus dari aplikasi. Siapa pun yang dapat membaca folder tersebut dapat membaca isinya. Simpan atau cadangkan folder tersebut jika ingin memindahkan hasil. Versi ini menerima konteks dalam bentuk teks; unggah dokumen belum tersedia. Satu simulasi dapat dijalankan pada satu waktu.
+RASI bekerja dalam lima tahap, mirip mesin simulasi sosial berbasis banyak agen:
 
-Peta diskusi dapat memperlihatkan urutan berbicara atau tanggapan langsung antaragen. Pada simulasi baru, setiap agen setelah tanggapan pertama ditugaskan untuk menanggapi pendapat agen lain; panah menunjukkan arah dari pendapat awal ke agen yang menanggapinya. Gunakan pilihan putaran atau pilih agen pada peta untuk menyaring linimasa. Simulasi lama tetap dapat dilihat berdasarkan urutan berbicara, karena data tanggapan langsung belum tercatat saat itu. Peta ini menggambarkan diskusi yang disimulasikan, bukan hubungan faktual antarorang atau peta pengetahuan.
+1. **Graf pengetahuan.** Unggah dokumen (PDF, Word .docx, TXT, MD, CSV) atau tempel teks. AI memetakan tokoh, lembaga, kelompok, tempat, kebijakan, peristiwa, dan hubungan di antaranya.
+2. **Lingkungan.** Dari graf itu dibuat 2 sampai 30 agen dengan peran, sikap awal, dan latar masing-masing.
+3. **Simulasi.** Agen beraktivitas di media sosial tiruan selama 1 sampai 10 putaran: mengunggah, membalas, menyebarkan ulang, menyukai, dan mengikuti. Setiap agen membawa ingatan tentang unggahannya dan tanggapan orang lain. Saat simulasi berjalan, Anda bisa **menyisipkan kejadian** baru yang akan dibaca agen di putaran berikutnya.
+4. **Laporan.** Agen laporan menyusun ringkasan, prediksi, dinamika opini, aktor berpengaruh, risiko, rekomendasi, dan keterbatasan, dengan rujukan ke nomor unggahan.
+5. **Interaksi.** Tanyai agen laporan atau ajak bicara agen mana pun. Riwayat obrolan ikut tersimpan.
 
-Gunakan **Putar ulang** atau geser posisi pemutaran untuk mengikuti tanggapan yang sudah tersimpan. Pemutaran ulang tidak menjalankan simulasi baru. Tombol tema pada bilah samping mengganti mode terang dan gelap; pilihan disimpan pada perangkat ini.
+Panel visual memiliki empat tampilan: **Pengetahuan** (graf entitas), **Jaringan** (siapa berinteraksi dengan siapa, ukuran lingkaran menunjukkan pengaruh), **Alur** (unggahan per agen per putaran), dan **Dinamika** (grafik aktivitas, sebaran sikap, agen berpengaruh, matriks tanggapan). Gunakan pemutar di bawah graf untuk melihat perkembangan putaran demi putaran.
 
-Pada peta, pilih titik bernomor untuk membaca tanggapan yang tercatat. Seret agen untuk mengubah susunan, gunakan tombol tambah dan kurang untuk memperbesar atau memperkecil, dan pilih **Atur ulang peta** untuk kembali ke susunan awal. Susunan sementara berlaku selama simulasi tersebut sedang dibuka dan tidak mengubah data simulasi.
-
-Pilih agen dan putaran secukupnya. Setiap putaran dapat memerlukan beberapa permintaan AI, sehingga simulasi lebih besar dapat memakan waktu dan menggunakan lebih banyak kuota atau biaya. Isi konteks dan pertanyaan akan dikirim ke penyedia AI yang dipilih; pastikan Anda berhak membagikan isinya.
+Untuk menghemat kuota, satu permintaan AI melayani hingga lima agen sekaligus. Perkiraan jumlah permintaan tampil sebelum simulasi dimulai. Isi bahan dikirim ke penyedia AI yang dipilih; pastikan Anda berhak membagikannya. Riwayat tersimpan sebagai JSON biasa di folder `data/runs`. Satu simulasi dapat berjalan pada satu waktu. Simulasi dari versi lama tetap bisa dibuka.
 
 ## Penyedia AI
 
@@ -30,9 +32,9 @@ Pilih agen dan putaran secukupnya. Setiap putaran dapat memerlukan beberapa perm
 
 Pasang [Codex CLI resmi](https://developers.openai.com/codex/cli/) pada komputer yang menjalankan RASI Bengkulu, lalu masuk menggunakan akun Anda melalui alur resmi Codex. Pilih Codex sebagai penyedia di aplikasi. Ketersediaan model dan pemakaian bergantung pada akun serta batas paket. Integrasi ini menjalankan program Codex yang terpasang secara lokal; ini berbeda dari integrasi masuk langsung **Sign in with ChatGPT** di dalam aplikasi.
 
-### DeepSeek API
+### API kustom
 
-Untuk menggunakan DeepSeek, siapkan API key sendiri melalui [DeepSeek Platform](https://api-docs.deepseek.com/), kemudian atur sebagai variabel lingkungan `DEEPSEEK_API_KEY` pada komputer yang menjalankan aplikasi sebelum menjalankan `cargo run`. Pemakaian mengikuti tarif dan saldo API DeepSeek. Jangan memasukkan kunci ke source code, repository, atau chat.
+Klik ikon pengaturan di kanan atas untuk memakai layanan apa pun yang kompatibel dengan OpenAI, misalnya DeepSeek, OpenRouter, Groq, OpenAI, Gemini, atau Ollama lokal. Isi alamat API, nama model, dan kunci, lalu tekan **Simpan dan uji**. Kunci disimpan di `data/settings.json` pada komputer ini saja dan tidak ikut ke Git. Variabel lingkungan `DEEPSEEK_API_KEY` lama tetap dikenali bila pengaturan belum diisi.
 
 ### Claude Pro
 
@@ -47,5 +49,4 @@ Anthropic memiliki ketentuan khusus tentang penggunaan Claude Code dalam produk 
 ## Keterbatasan
 
 - Keluaran AI dapat keliru, tidak lengkap, atau mencerminkan bias pada masukan dan model. Periksa sumber dan gunakan penilaian manusia sebelum mengambil keputusan.
-- Simulasi ini tidak menjamin kesetaraan hasil atau perilaku dengan MiroFish.
 - Koneksi dan batas penggunaan setiap penyedia perlu diuji dengan akun pengguna yang bersangkutan; tersedianya pilihan penyedia tidak menjamin semua akun memiliki akses.

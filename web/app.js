@@ -1,212 +1,254 @@
 (() => {
   'use strict';
-  const $ = (s) => document.querySelector(s);
+  const $ = (s, r = document) => r.querySelector(s);
   const NS = 'http://www.w3.org/2000/svg';
 
-  const AGENTS = ['Warga', 'Pemerintah daerah', 'Pelaku usaha', 'Akademisi', 'Kelompok rentan', 'Pelaksana lapangan', 'Organisasi masyarakat', 'Pengamat lingkungan'];
-  const ROLES = {
-    'Warga': 'Merasakan dampak kebijakan secara langsung dalam keseharian.',
-    'Pemerintah daerah': 'Menimbang anggaran, kewenangan, dan aturan yang berlaku.',
-    'Pelaku usaha': 'Menghitung biaya, peluang, dan kelangsungan usaha.',
-    'Akademisi': 'Menguji asumsi dengan data dan kajian.',
-    'Kelompok rentan': 'Menyuarakan kebutuhan pihak yang paling mudah terdampak.',
-    'Pelaksana lapangan': 'Melihat apa yang mudah dan sulit dikerjakan di lapangan.',
-    'Organisasi masyarakat': 'Menjembatani aspirasi warga dan pengawasan publik.',
-    'Pengamat lingkungan': 'Menilai dampak terhadap alam dan keberlanjutan.'
-  };
-  const PROVIDERS = { claude: 'Claude', codex: 'ChatGPT / Codex', deepseek: 'DeepSeek' };
-  const STEPS = [['persoalan', 'Persoalan'], ['agen', 'Agen'], ['simulasi', 'Simulasi'], ['laporan', 'Laporan']];
-  const STATUS = { running: 'Sedang berjalan', completed: 'Selesai', failed: 'Gagal', cancelled: 'Dibatalkan' };
+  const STEPS = [['graf', 'Graf'], ['lingkungan', 'Lingkungan'], ['simulasi', 'Simulasi'], ['laporan', 'Laporan'], ['interaksi', 'Interaksi']];
+  const STAGES = ['graph', 'agents', 'simulating', 'report', 'done'];
+  const STAGE_LABEL = { graph: 'Membaca bahan dan menyusun graf pengetahuan', agents: 'Membangun lingkungan dan persona agen', simulating: 'Agen sedang beraktivitas di media sosial', report: 'Agen laporan sedang menulis', done: 'Simulasi selesai' };
+  const STATUS = { running: 'Berjalan', completed: 'Selesai', failed: 'Gagal', cancelled: 'Dihentikan' };
+  const PROVIDER_NAME = { claude: 'Claude', codex: 'ChatGPT', custom: 'API kustom', deepseek: 'DeepSeek' };
+  const KINDS = [['Orang', 0], ['Lembaga', 3], ['Kelompok', 2], ['Tempat', 5], ['Kebijakan', 1], ['Peristiwa', 4], ['Isu', 6]];
+  const STANCES = [['Mendukung', 1], ['Menolak', 4], ['Kritis', 2], ['Ragu', 6], ['Netral', 5]];
+  const PRESETS = [
+    { id: 'deepseek', label: 'DeepSeek', base: 'https://api.deepseek.com', model: 'deepseek-chat' },
+    { id: 'openrouter', label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
+    { id: 'groq', label: 'Groq', base: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+    { id: 'openai', label: 'OpenAI', base: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+    { id: 'gemini', label: 'Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.0-flash' },
+    { id: 'ollama', label: 'Ollama lokal', base: 'http://localhost:11434/v1', model: 'llama3.1' },
+    { id: 'other', label: 'Lainnya', base: '', model: '' }
+  ];
+  const EXAMPLES = [
+    { label: 'Relokasi bantaran sungai', title: 'Relokasi warga bantaran sungai', question: 'Bagaimana reaksi warga, pemerintah, dan pihak lain jika Pemerintah Kota Bengkulu merelokasi bertahap permukiman di bantaran sungai yang rawan banjir?', context: 'Skenario hipotetis untuk latihan. Pemerintah kota berencana memindahkan sekitar 300 keluarga dari bantaran sungai ke rumah susun di pinggir kota dalam dua tahun. Warga akan mendapat uang pindah dan sewa gratis enam bulan pertama. Sebagian warga bekerja sebagai nelayan dan pedagang di pusat kota. Banjir di kawasan itu terjadi hampir setiap musim hujan.' },
+    { label: 'Tarif parkir naik', title: 'Kenaikan tarif parkir pusat kota', question: 'Apa yang terjadi jika tarif parkir di pusat kota dinaikkan dua kali lipat untuk mengurangi kemacetan?', context: 'Skenario hipotetis untuk latihan. Tarif parkir motor naik dari Rp2.000 menjadi Rp4.000 dan mobil dari Rp5.000 menjadi Rp10.000 di tiga ruas jalan utama. Pendapatan tambahan dijanjikan untuk perbaikan trotoar dan angkutan umum. Pedagang khawatir pembeli berkurang, juru parkir khawatir soal setoran.' },
+    { label: 'Retribusi wisata pantai', title: 'Retribusi masuk kawasan wisata pantai', question: 'Bagaimana tanggapan pengunjung, pelaku usaha, dan warga sekitar terhadap rencana retribusi masuk kawasan wisata pantai?', context: 'Skenario hipotetis untuk latihan. Pemerintah daerah merencanakan retribusi Rp5.000 per orang untuk masuk kawasan wisata pantai pada akhir pekan. Dana akan dipakai untuk kebersihan, penerangan, dan penjaga pantai. Selama ini kawasan bebas biaya dan ramai dikunjungi warga lokal.' }
+  ];
 
+  const VIZ = ['knowledge', 'network', 'flow', 'dyn'];
+  const savedViz = () => { const v = localStorage.getItem('rasi-viz'); return VIZ.includes(v) ? v : null; };
   const S = {
-    providers: [], runs: [], runId: null, run: null, step: null,
-    agent: null, round: 'all', replay: null, replayTimer: null,
-    selected: null, timer: null, seen: Infinity, loaded: false, viz: 'graph', expanded: new Set(), contextOpen: false
+    providers: [], runs: [], runId: null, run: null, sig: '', step: 'graf', stepManual: false,
+    viz: savedViz() || 'knowledge', vizManual: false, vizKey: '',
+    round: 0, sort: 'new', agent: null, limit: 60, replay: null, replayTimer: 0, timer: 0, loaded: false,
+    chatTarget: 'report', chatBusy: false, chatPending: null, docs: [], uploading: 0, settings: null, preset: ''
   };
 
-  // Typography is normalised only for display; saved simulations stay untouched.
+  /* ------------------------------------------------------------------ */
+  /* Helpers                                                             */
+  /* ------------------------------------------------------------------ */
+  // Typography is normalised for display only.
   const clean = (v) => String(v ?? '').replace(/\s*\u2014\s*/g, ', ');
-  function el(tag, cls, text) {
-    const n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text !== undefined && text !== null) n.textContent = clean(text);
-    return n;
-  }
-  function svgEl(tag, attrs = {}) {
-    const n = document.createElementNS(NS, tag);
-    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
-    return n;
-  }
-  function button(cls, text, onClick) {
-    const b = el('button', cls, text);
-    b.type = 'button';
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = clean(text); return e; }
+  function svgEl(tag, attrs = {}) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }
+  function button(cls, content, onClick, title) {
+    const b = el('button', cls); b.type = 'button';
+    if (Array.isArray(content)) b.append(...content); else if (content instanceof Node) b.append(content); else b.textContent = clean(content);
+    if (title) { b.title = title; b.setAttribute('aria-label', title); }
     if (onClick) b.addEventListener('click', onClick);
     return b;
   }
+  const ICONS = {
+    plus: 'M12 5v14M5 12h14', reply: 'M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4.5 19.5l1.3-4.2A7.5 7.5 0 1 1 20 11.5z',
+    repost: 'M17 3l3.5 3.5L17 10M4 11V9.5a3 3 0 0 1 3-3h13.5M7 21l-3.5-3.5L7 14M20 13v1.5a3 3 0 0 1-3 3H3.5',
+    heart: 'M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z',
+    copy: 'M9 9h11v11H9zM5 15H4V4h11v1', download: 'M12 3v12M7 10l5 5 5-5M5 21h14', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+    send: 'M5 12h13M13 6l6 6-6 6', x: 'M6 6l12 12M18 6L6 18', bolt: 'M13 2.5L5 13.5h6l-1 8 8-11h-6z', retry: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
+    users: 'M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 20v-1.5a3.5 3.5 0 0 0-2.5-3.4M15.5 4.2a3.5 3.5 0 0 1 0 6.6',
+    doc: 'M14 3H6v18h12V7zM14 3v4h4', chat: 'M4 5h16v11H9l-5 4z', follow: 'M15 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19 8v6M16 11h6',
+    graph: 'M6 6.5a2 2 0 1 0 0-.01M18 6.5a2 2 0 1 0 0-.01M12 18a2 2 0 1 0 0-.01M7.5 7.5l3.5 9M16.5 7.5l-3.5 9M8 6.5h8', chevron: 'M9 6l6 6-6 6', check: 'M5 12.5l4.5 4.5L19 7.5'
+  };
+  function icon(name, cls = 'ic') { const s = svgEl('svg', { viewBox: '0 0 24 24', class: cls, 'aria-hidden': 'true' }); s.append(svgEl('path', { d: ICONS[name] })); return s; }
   const hash = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) | 0; return Math.abs(h); };
-  const tone = (name) => { const i = AGENTS.indexOf(name); return `tone-${i < 0 ? hash(name) % 8 : i}`; };
-  const initials = (name) => String(name || 'R').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const short = (s, n) => { s = clean(s); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
-  const statusLabel = (s) => STATUS[s] || 'Belum diketahui';
+  const initials = (name) => String(name || 'R').replace(/^@/, '').split(/[\s._-]+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || 'R';
+  const fmt = (n) => Number(n || 0).toLocaleString('id-ID');
+  function stanceTone(st) { const s = String(st || '').toLowerCase(); const hit = STANCES.find(([k]) => s.includes(k.toLowerCase())); return `tone-${hit ? hit[1] : 0}`; }
+  function stanceName(st) { const s = String(st || '').toLowerCase(); const hit = STANCES.find(([k]) => s.includes(k.toLowerCase())); return hit ? hit[0] : (clean(st) || 'Belum jelas'); }
+  function kindTone(k) { const s = String(k || '').toLowerCase(); const hit = KINDS.find(([n]) => s.includes(n.toLowerCase())); return `tone-${hit ? hit[1] : 7}`; }
+  function kindName(k) { const s = String(k || '').toLowerCase(); const hit = KINDS.find(([n]) => s.includes(n.toLowerCase())); return hit ? hit[0] : (clean(k) || 'Lainnya'); }
   const formatDate = (v, long) => {
-    if (!v) return '';
-    const d = new Date(/^\d+$/.test(String(v)) ? Number(v) * (String(v).length <= 10 ? 1000 : 1) : v);
-    if (Number.isNaN(d.getTime())) return String(v);
-    return new Intl.DateTimeFormat('id-ID', long ? { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(d);
+    const d = new Date(v); if (isNaN(d)) return '';
+    return d.toLocaleString('id-ID', long ? { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   };
-  function avatar(name, size = '') {
-    return el('span', `avatar ${size} ${tone(name)}`, initials(name));
+  function toast(msg, kind = '') {
+    const t = $('#toast'); t.textContent = clean(msg); t.className = `toast ${kind}`; t.hidden = false;
+    clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3200);
   }
-
-  async function api(path, options = {}) {
-    const res = await fetch(path, options);
-    let data;
-    try { data = await res.json(); } catch (_) { throw new Error(`Respons aplikasi tidak dapat dibaca (${res.status}).`); }
-    if (!res.ok) throw new Error(typeof data.error === 'string' ? data.error : (data.message || `Permintaan gagal (${res.status}).`));
+  async function api(url, opt = {}) {
+    const res = await fetch(url, opt);
+    let data = {}; try { data = await res.json(); } catch (e) {}
+    if (!res.ok) throw new Error(data.error || `Permintaan gagal (${res.status}).`);
     return data;
   }
-
-  function renderReport(text) {
-    const wrap = el('div', 'report');
+  const persona = (run, name) => (run.personas || []).find((p) => p.name === name);
+  function avatar(run, name, size = '') {
+    const p = run && persona(run, name);
+    const a = el('span', `avatar ${size} ${p ? stanceTone(p.stance) : `tone-${hash(name) % 8}`}`, initials(name));
+    a.setAttribute('aria-hidden', 'true');
+    return a;
+  }
+  function stanceChip(st) { const c = el('span', `chip-stance ${stanceTone(st)}`, stanceName(st)); return c; }
+  function renderMarkdown(text) {
+    const wrap = el('div', 'report-body');
     let list = null;
-    const inline = (target, value) => {
-      for (const part of value.split(/(\*\*[^*]+\*\*)/g)) {
-        if (part.startsWith('**') && part.endsWith('**') && part.length > 4) target.append(el('strong', '', part.slice(2, -2)));
-        else if (part) target.append(document.createTextNode(clean(part)));
+    const inline = (node, s) => {
+      const parts = clean(s).split(/(\*\*[^*]+\*\*|#\d+)/g);
+      for (const part of parts) {
+        if (!part) continue;
+        if (/^\*\*[^*]+\*\*$/.test(part)) node.append(el('strong', '', part.slice(2, -2)));
+        else if (/^#\d+$/.test(part)) { const b = button('post-ref', part, () => openPost(Number(part.slice(1))), `Lihat unggahan ${part}`); node.append(b); }
+        else node.append(document.createTextNode(part));
       }
     };
-    for (const line of String(text || '').split(/\r?\n/)) {
-      const t = line.trim();
-      if (!t) { list = null; continue; }
-      const h = t.match(/^#{1,4}\s+(.+)$/);
-      const item = t.match(/^(?:([-*•])\s+|(\d+)[.)]\s+)(.+)$/);
-      if (h) { list = null; wrap.append(el('h5', '', h[1].replace(/\*\*/g, ''))); }
-      else if (item) {
-        const type = item[2] ? 'ol' : 'ul';
-        if (!list || list.tagName.toLowerCase() !== type) { list = el(type); wrap.append(list); }
-        const li = el('li'); inline(li, item[3]); list.append(li);
-      } else { list = null; const p = el('p'); inline(p, t); wrap.append(p); }
+    for (const raw of String(text || '').split('\n')) {
+      const line = raw.trimEnd();
+      const h = line.match(/^(#{1,4})\s+(.*)/);
+      const li = line.match(/^\s*(?:[-*]|\d+[.)])\s+(.*)/);
+      if (h) { list = null; const t = el(h[1].length <= 2 ? 'h3' : 'h4'); inline(t, h[2].replace(/\*\*/g, '')); t.id = `sec-${wrap.querySelectorAll('h3,h4').length}`; wrap.append(t); }
+      else if (li) { if (!list) { list = el('ul'); wrap.append(list); } const x = el('li'); inline(x, li[1]); list.append(x); }
+      else if (!line.trim()) list = null;
+      else { list = null; const p = el('p'); inline(p, line); wrap.append(p); }
     }
     return wrap;
   }
 
   /* ------------------------------------------------------------------ */
-  /* Force-directed relation graph                                       */
+  /* Derived data                                                        */
+  /* ------------------------------------------------------------------ */
+  const posts = (run) => (run && Array.isArray(run.posts) ? run.posts : []);
+  const maxRound = (run) => Math.max(0, ...posts(run).map((p) => p.round));
+  const visiblePosts = (run) => (S.replay ? posts(run).filter((p) => p.round <= S.replay) : posts(run));
+  function stats(run, list = posts(run)) {
+    const m = new Map();
+    const get = (n) => { if (!m.has(n)) m.set(n, { posts: 0, replies: 0, reposts: 0, likesGot: 0, repliesGot: 0, repostsGot: 0, followers: 0, following: 0 }); return m.get(n); };
+    (run.personas || []).forEach((p) => get(p.name));
+    const byId = new Map(list.map((p) => [p.id, p]));
+    for (const p of list) {
+      const s = get(p.agent);
+      if (p.kind === 'reply') s.replies++; else if (p.kind === 'repost') s.reposts++; else s.posts++;
+      s.likesGot += (p.likes || []).length;
+      const parent = byId.get(p.reply_to); if (parent) get(parent.agent).repliesGot++;
+      const orig = byId.get(p.repost_of); if (orig) get(orig.agent).repostsGot++;
+    }
+    const lim = S.replay || Infinity;
+    for (const f of run.follows || []) if (f.round <= lim) { get(f.to).followers++; get(f.from).following++; }
+    for (const s of m.values()) s.influence = s.likesGot + 2 * s.repliesGot + 2 * s.repostsGot + 1.5 * s.followers;
+    return m;
+  }
+  function counts(run) {
+    const list = posts(run);
+    return {
+      posts: list.filter((p) => p.kind === 'post').length, replies: list.filter((p) => p.kind === 'reply').length,
+      reposts: list.filter((p) => p.kind === 'repost').length, likes: list.reduce((a, p) => a + (p.likes || []).length, 0),
+      follows: (run.follows || []).length, total: list.length
+    };
+  }
+  const stageIndex = (run) => Math.max(0, STAGES.indexOf(run.stage || 'graph'));
+  function signature(run) {
+    if (!run) return '';
+    const c = counts(run);
+    return [run.id, run.status, run.stage, run.progress, run.calls, c.total, c.likes, c.follows, (run.entities || []).length, (run.relations || []).length, (run.personas || []).length, (run.report || '').length, (run.pending || []).length, (run.injections || []).length, JSON.stringify(Object.keys(run.chats || {}).map((k) => run.chats[k].length)), run.error || ''].join('|');
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Force-directed graph engine                                         */
   /* ------------------------------------------------------------------ */
   const Graph = (() => {
     const stage = $('#graph-stage');
     const root = svgEl('svg', { class: 'graph-svg', 'aria-hidden': 'true' });
     const defs = svgEl('defs');
-    const marker = svgEl('marker', { id: 'arrow', viewBox: '0 0 10 10', refX: '8', refY: '5', markerWidth: '7', markerHeight: '7', markerUnits: 'userSpaceOnUse', orient: 'auto' });
-    const head = svgEl('path', { d: 'M0 1 L9 5 L0 9 z' });
-    head.style.fill = 'var(--edge-strong)';
+    const marker = svgEl('marker', { id: 'arrow', viewBox: '0 0 10 10', refX: '8', refY: '5', markerWidth: '6', markerHeight: '6', markerUnits: 'userSpaceOnUse', orient: 'auto' });
+    const head = svgEl('path', { d: 'M0 1L9 5L0 9z', class: 'arrow-head' });
     marker.append(head); defs.append(marker);
-    const vp = svgEl('g'), gO = svgEl('g', { class: 'orbits' }), gL = svgEl('g'), gT = svgEl('g'), gN = svgEl('g');
-    gT.style.display = 'none';
-    const orbits = [svgEl('circle', { r: 70 }), svgEl('circle', { r: 210 }), svgEl('circle', { r: 296 })];
-    gO.append(...orbits);
-    gO.style.display = 'none';
+    const vp = svgEl('g'), gO = svgEl('g', { class: 'orbits' }), gL = svgEl('g'), gT = svgEl('g', { class: 'labels' }), gN = svgEl('g');
+    const orbits = [svgEl('circle', { r: 60 }), svgEl('circle', { r: 200 }), svgEl('circle', { r: 300 })];
+    gO.append(...orbits); gO.style.display = 'none';
     vp.append(gO, gL, gT, gN); root.append(defs, vp); stage.prepend(root);
-    let ringA = 210;
 
-    const Q = { topik: 700, agen: 520, putaran: 280, pendapat: 100 };
-    const LK = { membahas: [200, .05], tahap: [80, .1], menyampaikan: [58, .6], menanggapi: [180, .008], pada: [140, 0] };
+    const CHARGE = { topik: 700, entitas: 360, agen: 520, persona: 110 };
+    const LK = { membahas: [190, .02], relasi: [130, .05], mewakili: [46, .5], interaksi: [190, .004], mengikuti: [190, .002] };
+    const CURVE = { relasi: .1, interaksi: .2, mengikuti: -.14 };
+    const R = [0, 200, 300];
     let nodes = [], links = [], byId = new Map();
     let view = { x: 0, y: 0, k: 1 }, W = stage.clientWidth || 1, H = stage.clientHeight || 1;
     let alpha = 0, alphaTarget = 0, raf = 0, userMoved = false, autoFit = false, fitRaf = 0;
-    let hoverId = null, selectedId = null, pinned = null, labels = false;
+    let hoverId = null, selectedId = null, pinned = null;
     const on = {};
 
     function nodeEl(n) {
       if (!n.el) {
         n.el = svgEl('g', { 'data-id': n.id });
-        n.halo = svgEl('circle', { class: 'halo' });
-        n.body = svgEl('circle', { class: 'body' });
+        n.halo = svgEl('circle', { class: 'halo' }); n.body = svgEl('circle', { class: 'body' });
         n.el.append(n.halo, n.body);
-        if (n.type === 'topik' || n.type === 'agen') {
-          n.ini = svgEl('text', { class: 'initials' });
-          n.pill = svgEl('rect', { class: 'pill', rx: 9, height: 19 });
-          n.el.append(n.ini, n.pill);
-        }
-        n.name = svgEl('text', { class: 'name' });
-        n.el.append(n.name);
+        if (n.ini) { n.iniEl = svgEl('text', { class: 'initials' }); n.el.append(n.iniEl); }
+        if (n.pill) { n.pillEl = svgEl('rect', { class: 'pill', rx: 9, height: 19 }); n.el.append(n.pillEl); }
+        n.name = svgEl('text', { class: 'name' }); n.el.append(n.name);
         gN.append(n.el);
         if (n.delay) n.el.style.animationDelay = n.body.style.animationDelay = `${n.delay}ms`;
         if (n.isNew) setTimeout(() => n.el && n.el.classList.remove('is-new'), 900 + (n.delay || 0));
       }
-      n.el.setAttribute('class', `gnode t-${n.type} ${n.tone}${n.isNew ? ' is-new' : ''}${n.data && n.data.latest ? ' is-latest' : ''}`);
+      n.el.setAttribute('class', `gnode t-${n.type} ${n.tone || ''}${n.isNew ? ' is-new' : ''}${n.quiet ? ' is-quiet' : ''}${n.latest ? ' is-latest' : ''}`);
       n.isNew = false;
-      n.body.setAttribute('r', n.r);
-      n.halo.setAttribute('r', n.r + 4);
-      if (n.ini) n.ini.textContent = initials(n.label);
+      n.body.setAttribute('r', n.r); n.halo.setAttribute('r', n.r + 4);
+      if (n.iniEl) { n.iniEl.textContent = initials(n.label); n.iniEl.style.fontSize = `${clamp(n.r * .62, 8, 14)}px`; }
       if (n.name.textContent !== n.label) { n.name.textContent = n.label; n.pw = 0; }
-      if (n.type === 'pendapat') { n.name.setAttribute('x', n.r + 3); n.name.setAttribute('y', 3); }
-      else if (n.pill) { n.name.setAttribute('x', 0); n.name.setAttribute('y', n.r + 18.5); n.pill.setAttribute('y', n.r + 5); n.pw = 0; }
-      else { n.name.setAttribute('x', 0); n.name.setAttribute('y', n.r + 14); }
+      if (n.pillEl) { n.name.setAttribute('y', n.r + 18.5); n.pillEl.setAttribute('y', n.r + 5); n.name.setAttribute('x', 0); }
+      else if (n.quiet) { n.name.setAttribute('x', n.r + 4); n.name.setAttribute('y', 3.5); }
+      else { n.name.setAttribute('x', 0); n.name.setAttribute('y', n.r + 13); }
     }
     function linkEl(l) {
-      if (!l.el) {
-        l.el = svgEl('path');
-        l.lab = svgEl('text', { class: 'glabel' });
-        gL.append(l.el); gT.append(l.lab);
-      }
-      l.el.setAttribute('class', `glink k-${l.kind} ${l.tone}`);
-      if (l.kind === 'menanggapi') l.el.setAttribute('marker-end', 'url(#arrow)');
-      l.lab.textContent = l.label;
+      if (!l.el) { l.el = svgEl('path'); l.lab = svgEl('text', { class: 'glabel' }); gL.append(l.el); gT.append(l.lab); }
+      l.el.setAttribute('class', `glink k-${l.kind} ${l.tone || ''}`);
+      l.el.style.strokeWidth = l.w ? `${l.w}px` : '';
+      if (['relasi', 'interaksi', 'mengikuti'].includes(l.kind)) l.el.setAttribute('marker-end', 'url(#arrow)'); else l.el.removeAttribute('marker-end');
+      l.lab.textContent = l.label || '';
     }
-
     function setData(defsN, defsL, opt = {}) {
-      const next = new Map();
-      let added = 0;
+      const next = new Map(); let added = 0;
       for (const d of defsN) {
         let n = byId.get(d.id);
         if (!n) {
           const a = d.anchor && (next.get(d.anchor) || byId.get(d.anchor));
-          const h = hash(d.id), ang = (h % 360) * Math.PI / 180, rad = a ? 26 + (h % 23) : 0;
-          const bx = d.seed ? d.seed.x : (a ? a.x : 0), by = d.seed ? d.seed.y : (a ? a.y : 0);
-          n = { id: d.id, x: bx + Math.cos(ang) * rad, y: by + Math.sin(ang) * rad, vx: 0, vy: 0, fx: null, fy: null, isNew: true, delay: opt.reset ? next.size * 28 : 0 };
+          const h = hash(d.id), ang = (h % 360) * Math.PI / 180;
+          const rad = a ? 20 + (h % 20) : (R[d.orbit] || 0) * (.85 + (h % 30) / 100);
+          const bx = a ? a.x : 0, by = a ? a.y : 0;
+          n = { id: d.id, x: bx + Math.cos(ang) * rad, y: by + Math.sin(ang) * rad, vx: 0, vy: 0, fx: null, fy: null, isNew: true, delay: opt.reset ? Math.min(900, next.size * 22) : 0 };
           added++;
         }
-        Object.assign(n, { type: d.type, label: d.label, tone: d.tone || '', r: d.r, data: d.data });
+        Object.assign(n, d, { x: n.x, y: n.y, el: n.el });
         next.set(d.id, n);
       }
       for (const [id, n] of byId) if (!next.has(id) && n.el) n.el.remove();
       byId = next; nodes = [...next.values()];
-      const old = new Map(links.map((l) => [l.id, l]));
-      links = [];
+      const old = new Map(links.map((l) => [l.id, l])); links = [];
       for (const d of defsL) {
         const s = byId.get(d.source), t = byId.get(d.target);
         if (!s || !t || s === t) continue;
-        let l = old.get(d.id);
-        if (l) old.delete(d.id); else l = { id: d.id };
-        Object.assign(l, { s, t, kind: d.kind, label: d.label, tone: d.tone || '' });
+        let l = old.get(d.id); if (l) old.delete(d.id); else l = { id: d.id };
+        Object.assign(l, { s, t, kind: d.kind, label: d.label, tone: d.tone, w: d.w, data: d.data });
         links.push(l);
       }
       for (const l of old.values()) { l.el && l.el.remove(); l.lab && l.lab.remove(); }
       nodes.forEach(nodeEl); links.forEach(linkEl);
-      gN.append(...nodes.filter((n) => n.type !== 'pendapat').map((n) => n.el));
+      gN.append(...nodes.filter((n) => n.type === 'persona').map((n) => n.el), ...nodes.filter((n) => n.type !== 'persona').map((n) => n.el));
       if (selectedId && !byId.has(selectedId)) select(null);
       if (pinned && !byId.has(pinned)) pinned = null;
-      ringA = Math.max(130, nodes.filter((n) => n.type === 'agen').length * 32);
-      orbits[1].setAttribute('r', ringA); orbits[2].setAttribute('r', ringA + 74);
+      const cnt = [0, 0, 0]; nodes.forEach((n) => { cnt[n.orbit || 0]++; });
+      R[1] = Math.max(140, cnt[1] * 19); R[2] = Math.max(R[1] + 90, cnt[2] * 15);
+      orbits[1].setAttribute('r', R[1]); orbits[2].setAttribute('r', R[2]);
+      orbits[0].style.display = cnt[0] ? '' : 'none'; orbits[2].style.display = cnt[2] ? '' : 'none';
       gO.style.display = nodes.length ? '' : 'none';
-      if (opt.reset) {
-        userMoved = false; alpha = 1;
-        for (let i = 0; i < 260; i++) tick();
-        fit(false);
-      } else if (added) { alpha = Math.max(alpha, .45); autoFit = !userMoved; }
+      if (opt.reset) { userMoved = false; alpha = 1; for (let i = 0; i < 280; i++) tick(); fit(false); }
+      else if (added) { alpha = Math.max(alpha, .45); autoFit = !userMoved; }
       focus(); draw(); start();
     }
-
     function clear() {
-      nodes.forEach((n) => n.el && n.el.remove());
-      links.forEach((l) => { l.el && l.el.remove(); l.lab && l.lab.remove(); });
+      nodes.forEach((n) => n.el && n.el.remove()); links.forEach((l) => { l.el && l.el.remove(); l.lab && l.lab.remove(); });
       nodes = []; links = []; byId = new Map(); gO.style.display = 'none';
-      selectedId = hoverId = pinned = null; view = { x: 0, y: 0, k: 1 }; alpha = 0;
-      draw();
+      selectedId = hoverId = pinned = null; view = { x: 0, y: 0, k: 1 }; alpha = 0; draw();
     }
-
     function tick() {
       const a = alpha;
       for (let i = 0; i < nodes.length; i++) {
@@ -216,88 +258,66 @@
           let dx = q.x - p.x, dy = q.y - p.y, d2 = dx * dx + dy * dy;
           if (d2 < 1) { dx = (hash(p.id + q.id) % 7) - 3 || 1; dy = 1; d2 = dx * dx + 1; }
           const d = Math.sqrt(d2);
-          if (d < 420) {
-            const f = (Q[p.type] + Q[q.type]) * .5 * a / d2;
-            p.vx -= dx * f; p.vy -= dy * f; q.vx += dx * f; q.vy += dy * f;
-          }
-          const min = p.r + q.r + (p.type === 'pendapat' && q.type === 'pendapat' ? 5 : 14);
-          if (d < min) {
-            const push = (min - d) / d * .25;
-            p.x -= dx * push; p.y -= dy * push; q.x += dx * push; q.y += dy * push;
-          }
+          if (d < 400) { const f = ((CHARGE[p.type] || 300) + (CHARGE[q.type] || 300)) * .5 * a / d2; p.vx -= dx * f; p.vy -= dy * f; q.vx += dx * f; q.vy += dy * f; }
+          const min = p.r + q.r + (p.type === 'persona' || q.type === 'persona' ? 6 : 16);
+          if (d < min) { const push = (min - d) / d * .25; p.x -= dx * push; p.y -= dy * push; q.x += dx * push; q.y += dy * push; }
         }
       }
       for (const l of links) {
-        const [L, st] = LK[l.kind] || [100, .1];
+        const [L, st] = LK[l.kind] || [100, .05];
         const dx = l.t.x + l.t.vx - l.s.x - l.s.vx, dy = l.t.y + l.t.vy - l.s.y - l.s.vy;
         const d = Math.hypot(dx, dy) || 1, f = (d - L) / d * a * st;
         l.t.vx -= dx * f * .5; l.t.vy -= dy * f * .5; l.s.vx += dx * f * .5; l.s.vy += dy * f * .5;
       }
       for (const n of nodes) {
         if (n.fx !== null) { n.x = n.fx; n.y = n.fy; n.vx = n.vy = 0; continue; }
-        if (n.type === 'topik') { n.vx -= n.x * .2 * a; n.vy -= n.y * .2 * a; }
-        else {
-          const ring = n.type === 'agen' ? ringA : n.type === 'pendapat' ? ringA + 74 : 70;
-          const st = n.type === 'agen' ? .2 : n.type === 'putaran' ? .3 : .08;
-          const d = Math.hypot(n.x, n.y) || 1, f = (ring - d) / d * st * a;
-          n.vx += n.x * f; n.vy += n.y * f;
-        }
-        n.vx *= .6; n.vy *= .6;
-        n.x += n.vx; n.y += n.vy;
+        if (!n.orbit) { n.vx -= n.x * .2 * a; n.vy -= n.y * .2 * a; }
+        else { const ring = R[n.orbit], st = n.orbit === 1 ? .16 : .1, d = Math.hypot(n.x, n.y) || 1, f = (ring - d) / d * st * a; n.vx += n.x * f; n.vy += n.y * f; }
+        n.vx *= .6; n.vy *= .6; n.x += n.vx; n.y += n.vy;
       }
       alpha += (alphaTarget - alpha) * .022;
     }
-
     function draw() {
       vp.setAttribute('transform', `translate(${(W / 2 + view.x).toFixed(1)} ${(H / 2 + view.y).toFixed(1)}) scale(${view.k.toFixed(3)})`);
-      root.classList.toggle('is-zoomed', view.k > 1.15);
+      root.classList.toggle('is-zoomed', view.k > 1.2);
       for (const n of nodes) {
         n.el.setAttribute('transform', `translate(${n.x.toFixed(1)} ${n.y.toFixed(1)})`);
-        if (n.pill && !n.pw) {
-          const w = n.name.getComputedTextLength();
-          if (w) { n.pw = w; n.pill.setAttribute('x', (-w / 2 - 8).toFixed(1)); n.pill.setAttribute('width', (w + 16).toFixed(1)); }
-        }
+        if (n.pillEl && !n.pw) { const w = n.name.getComputedTextLength(); if (w) { n.pw = w; n.pillEl.setAttribute('x', (-w / 2 - 8).toFixed(1)); n.pillEl.setAttribute('width', (w + 16).toFixed(1)); } }
       }
       for (const l of links) {
         const { s, t } = l;
         const dx = t.x - s.x, dy = t.y - s.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+        const c = CURVE[l.kind];
+        const sx = s.x + ux * s.r, sy = s.y + uy * s.r, ex = t.x - ux * (t.r + (c !== undefined ? 3 : 0)), ey = t.y - uy * (t.r + (c !== undefined ? 3 : 0));
         let lx, ly;
-        if (l.kind === 'menanggapi') {
-          const sx = s.x + ux * s.r, sy = s.y + uy * s.r, ex = t.x - ux * (t.r + 3), ey = t.y - uy * (t.r + 3);
-          const mx = (sx + ex) / 2 - uy * d * .14, my = (sy + ey) / 2 + ux * d * .14;
+        if (c) {
+          const mx = (sx + ex) / 2 - uy * d * c, my = (sy + ey) / 2 + ux * d * c;
           l.el.setAttribute('d', `M${sx.toFixed(1)} ${sy.toFixed(1)}Q${mx.toFixed(1)} ${my.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`);
           lx = .25 * sx + .5 * mx + .25 * ex; ly = .25 * sy + .5 * my + .25 * ey;
-        } else if (l.kind === 'menyampaikan') {
-          const ex = t.x - ux * t.r, ey = t.y - uy * t.r, sx = s.x + ux * s.r, sy = s.y + uy * s.r;
+        } else {
           l.el.setAttribute('d', `M${sx.toFixed(1)} ${sy.toFixed(1)}L${ex.toFixed(1)} ${ey.toFixed(1)}`);
           lx = (sx + ex) / 2; ly = (sy + ey) / 2;
-        } else {
-          l.el.setAttribute('d', `M${s.x.toFixed(1)} ${s.y.toFixed(1)}L${t.x.toFixed(1)} ${t.y.toFixed(1)}`);
-          lx = (s.x + t.x) / 2; ly = (s.y + t.y) / 2;
         }
-        if (labels) { l.lab.setAttribute('x', lx.toFixed(1)); l.lab.setAttribute('y', (ly + 3).toFixed(1)); }
+        l.lab.setAttribute('x', lx.toFixed(1)); l.lab.setAttribute('y', (ly + 3).toFixed(1));
       }
-      on.zoom && on.zoom(view.k);
     }
-
     function start() { if (!raf && (alpha > .004 || alphaTarget > 0)) raf = requestAnimationFrame(frame); }
     function frame() {
-      raf = 0;
-      tick(); draw();
+      raf = 0; tick(); draw();
       if (alpha > .004 || alphaTarget > 0) raf = requestAnimationFrame(frame);
       else if (autoFit && !userMoved) { autoFit = false; fit(true); }
     }
-
     function fit(animate) {
       if (!nodes.length) return;
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const n of nodes) {
-        const lw = n.type === 'pendapat' ? 24 : Math.min(100, n.label.length * 3.6 + 16);
+        const lw = n.quiet ? n.r + 4 : Math.min(110, n.label.length * 3.6 + 16);
         x0 = Math.min(x0, n.x - Math.max(n.r, lw)); x1 = Math.max(x1, n.x + Math.max(n.r, lw));
-        y0 = Math.min(y0, n.y - n.r - 6); y1 = Math.max(y1, n.y + n.r + (n.pill ? 28 : 12));
+        y0 = Math.min(y0, n.y - n.r - 6); y1 = Math.max(y1, n.y + n.r + (n.pillEl ? 28 : 16));
       }
-      const padL = W > 640 ? 190 : 20, padR = 24, padT = 64, padB = W > 640 ? 24 : 150;
-      const k = clamp(Math.min((W - padL - padR) / (x1 - x0), (H - padT - padB) / (y1 - y0)), .3, 1.5);
+      const wide = W > 640;
+      const padL = wide ? 180 : 16, padR = 20, padT = 20, padB = wide ? 64 : 150;
+      const k = clamp(Math.min((W - padL - padR) / (x1 - x0), (H - padT - padB) / (y1 - y0)), .25, 1.6);
       const cx = padL + (W - padL - padR) / 2 - W / 2, cy = padT + (H - padT - padB) / 2 - H / 2;
       const target = { k, x: cx - (x0 + x1) / 2 * k, y: cy - (y0 + y1) / 2 * k };
       cancelAnimationFrame(fitRaf);
@@ -306,12 +326,10 @@
       const stepFit = (now) => {
         const p = Math.min(1, (now - t0) / 480), e = 1 - Math.pow(1 - p, 3);
         view = { x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e, k: from.k + (target.k - from.k) * e };
-        draw();
-        if (p < 1) fitRaf = requestAnimationFrame(stepFit);
+        draw(); if (p < 1) fitRaf = requestAnimationFrame(stepFit);
       };
       fitRaf = requestAnimationFrame(stepFit);
     }
-
     function focus() {
       const fid = [hoverId, selectedId, pinned].find((id) => id && byId.has(id));
       root.classList.toggle('has-focus', !!fid);
@@ -321,16 +339,11 @@
       for (const l of links) { const x = !!fid && (l.s.id === fid || l.t.id === fid); l.el.classList.toggle('is-lit', x); l.lab.classList.toggle('is-lit', x); }
     }
     function select(id, fromUser) {
-      selectedId = id && byId.has(id) ? id : null;
-      focus();
+      selectedId = id && byId.has(id) ? id : null; focus();
       on.select && on.select(selectedId ? byId.get(selectedId) : null, !!fromUser);
     }
-
-    const toWorld = (e) => {
-      const r = stage.getBoundingClientRect();
-      return { x: (e.clientX - r.left - W / 2 - view.x) / view.k, y: (e.clientY - r.top - H / 2 - view.y) / view.k };
-    };
-    const ignore = (e) => e.target.closest('.legend, .node-card, .zoom, .replay');
+    const toWorld = (e) => { const r = stage.getBoundingClientRect(); return { x: (e.clientX - r.left - W / 2 - view.x) / view.k, y: (e.clientY - r.top - H / 2 - view.y) / view.k }; };
+    const ignore = (e) => e.target.closest('.legend, .zoom, .graph-empty');
     let drag = null;
     stage.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || ignore(e) || !nodes.length) return;
@@ -348,907 +361,1091 @@
       }
       const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
       if (!drag.moved && Math.hypot(dx, dy) < 4) return;
-      if (!drag.moved) {
-        drag.moved = true;
-        if (drag.node) { alphaTarget = .25; alpha = Math.max(alpha, .25); start(); } else stage.classList.add('is-panning');
-      }
+      if (!drag.moved) { drag.moved = true; if (drag.node) { alphaTarget = .25; alpha = Math.max(alpha, .25); start(); } else stage.classList.add('is-panning'); }
       userMoved = true;
       if (drag.node) { const p = toWorld(e); drag.node.fx = p.x; drag.node.fy = p.y; }
       else { view.x = drag.vx + dx; view.y = drag.vy + dy; draw(); }
     });
     const endDrag = () => {
       if (!drag) return;
-      const d = drag; drag = null;
-      on.hover && on.hover(null);
-      stage.classList.remove('is-panning');
-      if (d.node) {
-        if (d.moved) { d.node.fx = d.node.fy = null; alphaTarget = 0; start(); }
-        else select(d.node.id === selectedId ? null : d.node.id, true);
-      } else if (!d.moved) select(null, true);
+      const d = drag; drag = null; on.hover && on.hover(null); stage.classList.remove('is-panning');
+      if (d.node) { if (d.moved) { d.node.fx = d.node.fy = null; alphaTarget = 0; start(); } else select(d.node.id === selectedId ? null : d.node.id, true); }
+      else if (!d.moved) select(null, true);
     };
     stage.addEventListener('pointerup', endDrag);
     stage.addEventListener('pointercancel', endDrag);
     stage.addEventListener('pointerleave', () => { on.hover && on.hover(null); if (!drag && hoverId) { hoverId = null; focus(); } });
     stage.addEventListener('wheel', (e) => {
-      if (e.target.closest('.node-card, .legend') || !nodes.length) return;
+      if (e.target.closest('.legend') || !nodes.length) return;
       e.preventDefault();
       const r = stage.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-      const k2 = clamp(view.k * Math.exp(-e.deltaY * .0016), .3, 3);
+      const k2 = clamp(view.k * Math.exp(-e.deltaY * .0016), .25, 3.5);
       const wx = (mx - W / 2 - view.x) / view.k, wy = (my - H / 2 - view.y) / view.k;
-      view = { k: k2, x: mx - W / 2 - wx * k2, y: my - H / 2 - wy * k2 };
-      userMoved = true; draw();
+      view = { k: k2, x: mx - W / 2 - wx * k2, y: my - H / 2 - wy * k2 }; userMoved = true; draw();
     }, { passive: false });
     new ResizeObserver(() => {
       W = stage.clientWidth || 1; H = stage.clientHeight || 1;
       if (W < 40 || H < 40) return;
       if (!userMoved && nodes.length) fit(false); else draw();
     }).observe(stage);
-
     return {
       setData, clear, fit: () => { userMoved = false; fit(true); },
       relayout() {
-        for (const n of nodes) {
-          const h = hash(n.id + performance.now());
-          if (n.type !== 'topik') { n.x = (h % 400) - 200; n.y = ((h >> 8) % 400) - 200; }
-          n.vx = n.vy = 0;
-        }
+        for (const n of nodes) { const h = hash(n.id + performance.now()); if (n.orbit) { n.x = (h % 400) - 200; n.y = ((h >> 8) % 400) - 200; } n.vx = n.vy = 0; }
         alpha = 1; userMoved = false; autoFit = true; start();
       },
-      zoomBy(f) { const k2 = clamp(view.k * f, .3, 3); view = { k: k2, x: view.x * k2 / view.k, y: view.y * k2 / view.k }; userMoved = true; draw(); },
-      setLabels(v) { labels = v; gT.style.display = v ? '' : 'none'; draw(); },
-      pin(id) { pinned = id; focus(); },
-      select, get selected() { return selectedId; },
-      get size() { return { nodes: nodes.length, links: links.length }; },
-      on
+      zoomBy(f) { const k2 = clamp(view.k * f, .25, 3.5); view = { k: k2, x: view.x * k2 / view.k, y: view.y * k2 / view.k }; userMoved = true; draw(); },
+      setLabels(v) { root.classList.toggle('labels-on', v); },
+      select, get selected() { return selectedId; }, has: (id) => byId.has(id),
+      get size() { return { nodes: nodes.length, links: links.length }; }, on
     };
   })();
 
-  /* ------------------------------------------------------------------ */
-  /* Data shaping                                                        */
-  /* ------------------------------------------------------------------ */
-  const allEvents = () => (S.run && Array.isArray(S.run.events) ? S.run.events : []);
-  const visibleEvents = () => (S.replay === null ? allEvents() : allEvents().slice(0, S.replay));
-  function agentList(run, events) {
-    const names = AGENTS.slice(0, clamp(Number(run.agents) || 0, 0, 8));
-    for (const e of events) {
-      if (e.agent && !names.includes(e.agent)) names.push(e.agent);
-      if (e.responds_to && !names.includes(e.responds_to)) names.push(e.responds_to);
-    }
-    return names;
-  }
-  function phaseList(run, events) {
-    const list = Array.from({ length: clamp(Number(run.rounds) || 0, 0, 10) }, (_, i) => `Putaran ${i + 1}`);
-    for (const e of events) if (e.phase && !list.includes(e.phase)) list.push(e.phase);
-    return list;
-  }
-
-  function buildGraph(run, events) {
-    const names = agentList(run, events), phases = phaseList(run, events);
+  function buildKnowledge(run) {
     const N = [], L = [];
-    N.push({ id: 't', type: 'topik', label: short(run.title || 'Simulasi', 34), r: 22, seed: { x: 0, y: 0 } });
-    const counts = new Map(names.map((n) => [n, events.filter((e) => e.agent === n).length]));
-    const ring = Math.max(130, names.length * 32);
-    names.forEach((name, i) => {
-      const ang = -Math.PI / 2 + i * 2 * Math.PI / Math.max(1, names.length);
-      N.push({ id: `a:${name}`, type: 'agen', label: name, tone: tone(name), r: 14 + Math.min(9, counts.get(name) * 1.6), seed: { x: Math.cos(ang) * ring, y: Math.sin(ang) * ring } });
-      L.push({ id: `m:${name}`, source: 't', target: `a:${name}`, kind: 'membahas', label: 'membahas' });
+    const ents = run.entities || [];
+    if (!ents.length) return { N, L };
+    N.push({ id: 't', type: 'topik', label: short(run.title, 30), r: 24, orbit: 0, ini: true, pill: true, data: { kind: 'topik' } });
+    const deg = new Map();
+    for (const r of run.relations || []) { deg.set(r.source, (deg.get(r.source) || 0) + 1); deg.set(r.target, (deg.get(r.target) || 0) + 1); }
+    ents.forEach((e) => {
+      N.push({ id: `e:${e.name}`, type: 'entitas', label: short(e.name, 26), tone: kindTone(e.kind), r: 8 + Math.min(10, (deg.get(e.name) || 0) * 1.7), orbit: 1, data: { kind: 'entitas', entity: e } });
+      L.push({ id: `m:${e.name}`, source: 't', target: `e:${e.name}`, kind: 'membahas' });
     });
-    phases.forEach((p, i) => {
-      const ang = Math.PI / 4 + i * 2 * Math.PI / Math.max(1, phases.length);
-      N.push({ id: `r:${p}`, type: 'putaran', label: p, r: 8, seed: { x: Math.cos(ang) * 78, y: Math.sin(ang) * 78 } });
-      L.push({ id: `p:${p}`, source: 't', target: `r:${p}`, kind: 'tahap', label: 'tahap' });
-    });
-    events.forEach((e, i) => {
-      if (!e.agent || (S.round !== 'all' && e.phase !== S.round)) return;
-      const id = `e:${i}`;
-      const latest = run.status === 'running' && S.replay === null && i === events.length - 1;
-      N.push({ id, type: 'pendapat', label: `#${i + 1}`, tone: tone(e.agent), r: 7, anchor: `a:${e.agent}`, data: { index: i, latest } });
-      L.push({ id: `s:${i}`, source: `a:${e.agent}`, target: id, kind: 'menyampaikan', label: 'menyampaikan', tone: tone(e.agent) });
-      if (e.phase) L.push({ id: `o:${i}`, source: id, target: `r:${e.phase}`, kind: 'pada', label: 'pada' });
-      if (e.responds_to) L.push({ id: `q:${i}`, source: id, target: `a:${e.responds_to}`, kind: 'menanggapi', label: 'menanggapi', tone: tone(e.agent) });
-    });
-    return { N, L, names, phases };
+    (run.relations || []).forEach((r, i) => L.push({ id: `r:${i}:${r.source}>${r.target}`, source: `e:${r.source}`, target: `e:${r.target}`, kind: 'relasi', label: r.label }));
+    for (const p of run.personas || []) {
+      const anchor = p.entity ? `e:${p.entity}` : 't';
+      N.push({ id: `a:${p.name}`, type: 'persona', label: short(p.name, 22), tone: stanceTone(p.stance), r: 6, orbit: 2, quiet: true, anchor, data: { kind: 'agen', persona: p } });
+      if (p.entity) L.push({ id: `w:${p.name}`, source: `a:${p.name}`, target: `e:${p.entity}`, kind: 'mewakili', tone: stanceTone(p.stance) });
+    }
+    return { N, L };
   }
-
-  function agentStats(name, events) {
-    const own = events.filter((e) => e.agent === name);
-    return {
-      count: own.length,
-      replies: own.filter((e) => e.responds_to).length,
-      received: events.filter((e) => e.responds_to === name).length,
-      targets: [...new Set(own.map((e) => e.responds_to).filter(Boolean))],
-      from: [...new Set(events.filter((e) => e.responds_to === name).map((e) => e.agent))]
-    };
+  function buildNetwork(run) {
+    const N = [], L = [];
+    const list = visiblePosts(run), st = stats(run, list);
+    const last = list[list.length - 1];
+    for (const p of run.personas || []) {
+      const s = st.get(p.name) || {};
+      N.push({ id: `a:${p.name}`, type: 'agen', label: short(p.name, 22), tone: stanceTone(p.stance), r: 12 + Math.min(14, Math.sqrt(s.influence || 0) * 2.4), orbit: 1, ini: true, pill: true, latest: run.status === 'running' && last && last.agent === p.name, data: { kind: 'agen', persona: p } });
+    }
+    const pair = new Map(); const byId = new Map(list.map((p) => [p.id, p]));
+    const bump = (from, to, k) => { if (!from || !to || from === to) return; const key = `${from}>${to}`; if (!pair.has(key)) pair.set(key, { from, to, reply: 0, repost: 0, like: 0 }); pair.get(key)[k]++; };
+    for (const p of list) {
+      if (p.reply_to) bump(p.agent, (byId.get(p.reply_to) || {}).agent, 'reply');
+      if (p.repost_of) bump(p.agent, (byId.get(p.repost_of) || {}).agent, 'repost');
+      for (const who of p.likes || []) bump(who, p.agent, 'like');
+    }
+    for (const e of pair.values()) {
+      const w = e.reply * 2 + e.repost * 1.5 + e.like * .6;
+      const parts = [e.reply && `${e.reply} balasan`, e.repost && `${e.repost} sebar ulang`, e.like && `${e.like} suka`].filter(Boolean).join(', ');
+      L.push({ id: `i:${e.from}>${e.to}`, source: `a:${e.from}`, target: `a:${e.to}`, kind: 'interaksi', tone: stanceTone((persona(run, e.from) || {}).stance), w: 1 + Math.min(5, Math.sqrt(w) * 1.1), label: parts, data: e });
+    }
+    const lim = S.replay || Infinity;
+    for (const f of run.follows || []) if (f.round <= lim) L.push({ id: `f:${f.from}>${f.to}`, source: `a:${f.from}`, target: `a:${f.to}`, kind: 'mengikuti', label: 'mengikuti' });
+    return { N, L };
   }
 
   /* ------------------------------------------------------------------ */
-  /* Rendering                                                           */
+  /* Visualization pane                                                  */
   /* ------------------------------------------------------------------ */
-  const workBody = $('#work-body');
-
-  function stepStates(run) {
-    const ev = (run.events || []).length, running = run.status === 'running';
-    return {
-      persoalan: ' is-done',
-      agen: ev > 0 || !running ? ' is-done' : ' is-live',
-      simulasi: running ? (ev > 0 ? ' is-live' : '') : (ev > 0 ? ' is-done' : ''),
-      laporan: run.report ? ' is-done' : ''
-    };
-  }
-  function currentStage(run) {
-    if (!run) return 0;
-    const ev = (run.events || []).length;
-    if (run.report) return 3;
-    if (run.status === 'running' && !ev) return 1;
-    return 2;
-  }
-  const defaultStep = (run) => (run.status === 'running' ? ((run.events || []).length ? 'simulasi' : 'agen') : (run.report ? 'laporan' : 'simulasi'));
-
-  function renderTop() {
+  const vizArea = $('#viz-area');
+  function renderLegend() {
+    const lg = $('#legend'); lg.replaceChildren();
     const run = S.run;
-    $('#run-switch-title').textContent = run ? clean(run.title || 'Simulasi tanpa judul') : (S.runs.length ? 'Pilih simulasi' : 'Belum ada simulasi');
-    $('#run-switch-dot').className = `run-switch-dot${run ? ` is-${run.status}` : ''}`;
-    const st = currentStage(run);
-    $('#step-pill').textContent = !run ? '' : (run.report ? 'Semua tahap selesai' : `Tahap ${st + 1} dari 4, ${STEPS[st][1]}`);
+    if (!run || !Graph.size.nodes || !['knowledge', 'network'].includes(S.viz)) { lg.hidden = true; return; }
+    const item = (tone, label, cls = '') => { const r = el('div', `legend-row ${cls}`); const d = el('span', `legend-dot ${tone}`); r.append(d, el('span', '', label)); return r; };
+    if (S.viz === 'knowledge') {
+      lg.append(el('h3', '', 'Jenis entitas'));
+      const present = new Set((run.entities || []).map((e) => kindName(e.kind)));
+      const g = el('div', 'legend-group');
+      for (const [k, t] of KINDS) if (present.has(k)) g.append(item(`tone-${t}`, k));
+      if ([...present].some((k) => !KINDS.find(([n]) => n === k))) g.append(item('tone-7', 'Lainnya'));
+      lg.append(g);
+      if ((run.personas || []).length) { lg.append(el('h3', '', 'Agen')); const g2 = el('div', 'legend-group'); g2.append(item('tone-0', 'Titik kecil, warna sesuai sikap', 'small')); lg.append(g2); }
+    } else {
+      lg.append(el('h3', '', 'Sikap agen'));
+      const g = el('div', 'legend-group');
+      const present = new Set((run.personas || []).map((p) => stanceName(p.stance)));
+      for (const [k, t] of STANCES) if (present.has(k)) g.append(item(`tone-${t}`, k));
+      lg.append(g);
+      lg.append(el('h3', '', 'Garis'));
+      const g2 = el('div', 'legend-group');
+      const line = (cls, label) => { const r = el('div', 'legend-row'); r.append(el('span', `legend-line ${cls}`), el('span', '', label)); return r; };
+      g2.append(line('solid', 'Interaksi, makin tebal makin sering'), line('dashed', 'Mengikuti'));
+      lg.append(g2, el('p', 'legend-note', 'Ukuran lingkaran menunjukkan pengaruh.'));
+    }
+    lg.hidden = false;
+  }
+  function renderGraph() {
+    const run = S.run;
+    const mode = S.viz === 'network' ? 'network' : 'knowledge';
+    const key = `${run ? run.id : ''}:${mode}`;
+    const data = !run ? { N: [], L: [] } : mode === 'network' ? buildNetwork(run) : buildKnowledge(run);
+    if (key !== S.vizKey) { Graph.clear(); S.vizKey = key; Graph.setData(data.N, data.L, { reset: true }); }
+    else Graph.setData(data.N, data.L);
+    const empty = $('#graph-empty');
+    empty.hidden = data.N.length > 0;
+    $('#graph-tools').classList.toggle('is-off', !data.N.length);
+    $('#zoom').hidden = !data.N.length;
+    if (!data.N.length) {
+      let t = 'Belum ada graf', x = 'Mulai simulasi baru. Graf akan tumbuh di sini.';
+      if (run && mode === 'knowledge') {
+        if (run.status === 'running' && run.stage === 'graph') { t = 'AI sedang membaca bahan'; x = 'Tokoh, lembaga, tempat, dan hubungannya akan muncul di sini.'; }
+        else if (!(run.entities || []).length && posts(run).length) { t = 'Simulasi versi lama'; x = 'Simulasi ini dibuat sebelum ada graf pengetahuan. Buka tab Jaringan untuk melihat interaksi agen.'; }
+      } else if (run && mode === 'network') {
+        if (run.status === 'running') { t = 'Menunggu agen'; x = 'Jaringan interaksi muncul setelah agen dibuat.'; }
+        else { t = 'Belum ada agen'; x = 'Simulasi ini berhenti sebelum agen dibuat.'; }
+      }
+      $('#graph-empty-title').textContent = t; $('#graph-empty-text').textContent = x;
+    }
+    empty.classList.toggle('is-busy', !!run && run.status === 'running' && !data.N.length);
+    renderLegend();
+  }
+  function vizCaption() {
+    const run = S.run, cap = $('#graph-count');
+    if (!run) { cap.textContent = ''; return; }
+    if (S.viz === 'knowledge') cap.textContent = (run.entities || []).length ? `${(run.entities || []).length} entitas, ${(run.relations || []).length} hubungan` : '';
+    else if (S.viz === 'network') cap.textContent = (run.personas || []).length ? `${(run.personas || []).length} agen, ${Graph.size.links} hubungan` : '';
+    else if (S.viz === 'flow') cap.textContent = posts(run).length ? `${visiblePosts(run).length} unggahan` : '';
+    else cap.textContent = posts(run).length ? `${maxRound(run)} putaran` : '';
+  }
+  function renderViz() {
+    vizArea.dataset.viz = S.viz;
+    document.querySelectorAll('#viz-switch [data-viz]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.viz === S.viz)));
+    $('#graph-tools').classList.toggle('is-off', !['knowledge', 'network'].includes(S.viz));
+    if (S.viz === 'knowledge' || S.viz === 'network') renderGraph();
+    else if (S.viz === 'flow') renderFlow();
+    else renderDyn();
+    renderReplay(); vizCaption();
+  }
+  function setViz(v, manual = true) {
+    if (v === S.viz) return;
+    S.viz = v; if (manual) { S.vizManual = true; localStorage.setItem('rasi-viz', v); }
+    closeCard(); renderViz();
+  }
+  function vizEmpty(stage, title, text) { const b = el('div', 'viz-empty'); b.append(el('img'), el('strong', '', title), el('p', '', text)); b.firstChild.src = '/logo.svg'; b.firstChild.alt = ''; stage.replaceChildren(b); }
+
+  function renderFlow() {
+    const stage = $('#flow-stage'), run = S.run;
+    const list = run ? visiblePosts(run) : [];
+    if (!run || !list.length) { vizEmpty(stage, 'Belum ada unggahan', 'Alur menampilkan unggahan setiap agen per putaran, beserta siapa membalas siapa.'); return; }
+    const agents = (run.personas || []).map((p) => p.name).filter((n) => list.some((p) => p.agent === n));
+    const rounds = Math.max(1, ...list.map((p) => p.round));
+    const cell = new Map();
+    for (const p of list) { const k = `${p.agent}|${p.round}`; cell.set(k, (cell.get(k) || 0) + 1); }
+    const maxIn = Math.max(1, ...cell.values());
+    const labelW = 150, colW = Math.max(110, maxIn * 20 + 36), laneH = 44, top = 38;
+    const Wd = labelW + rounds * colW + 20, Hd = top + agents.length * laneH + 16;
+    const svg = svgEl('svg', { class: 'flow-svg', viewBox: `0 0 ${Wd} ${Hd}`, width: Wd, height: Hd });
+    for (let r = 1; r <= rounds; r++) {
+      const x = labelW + (r - 1) * colW;
+      svg.append(svgEl('rect', { x, y: top - 6, width: colW, height: Hd - top, class: r % 2 ? 'flow-col' : 'flow-col alt', rx: 8 }));
+      const t = svgEl('text', { x: x + colW / 2, y: 20, class: 'flow-head' }); t.textContent = `Putaran ${r}`; svg.append(t);
+    }
+    const pos = new Map(), seen = new Map();
+    agents.forEach((a, i) => {
+      const y = top + i * laneH + laneH / 2;
+      svg.append(svgEl('line', { x1: labelW - 8, x2: Wd - 14, y1: y, y2: y, class: 'flow-lane' }));
+      const p = persona(run, a);
+      const g = svgEl('g', { class: `flow-agent ${p ? stanceTone(p.stance) : ''}` });
+      g.append(svgEl('circle', { cx: 18, cy: y, r: 11 }));
+      const ini = svgEl('text', { x: 18, y: y + .5, class: 'flow-ini' }); ini.textContent = initials(a);
+      const nm = svgEl('text', { x: 36, y: y + 4, class: 'flow-name' }); nm.textContent = short(a, 15);
+      g.append(ini, nm); svg.append(g);
+    });
+    for (const p of list) {
+      const i = agents.indexOf(p.agent); if (i < 0) continue;
+      const k = `${p.agent}|${p.round}`, n = seen.get(k) || 0; seen.set(k, n + 1);
+      const tot = cell.get(k);
+      const x = labelW + (p.round - 1) * colW + colW / 2 + (n - (tot - 1) / 2) * 20, y = top + i * laneH + laneH / 2;
+      pos.set(p.id, { x, y });
+    }
+    const gl = svgEl('g'), gd = svgEl('g');
+    for (const p of list) {
+      const a = pos.get(p.id); if (!a) continue;
+      const src = p.reply_to || p.repost_of; const b = src && pos.get(src);
+      if (b) {
+        const mx = (a.x + b.x) / 2 + (a.y === b.y ? 0 : 0), my = Math.min(a.y, b.y) - (a.y === b.y ? 22 : 0);
+        const path = svgEl('path', { d: `M${b.x} ${b.y}Q${mx} ${a.y === b.y ? my : (a.y + b.y) / 2 - 10} ${a.x} ${a.y}`, class: `flow-link ${p.kind === 'repost' ? 'is-repost' : ''} ${stanceTone((persona(run, p.agent) || {}).stance)}` });
+        gl.append(path);
+      }
+      const g = svgEl('g', { class: `flow-dot k-${p.kind} ${stanceTone((persona(run, p.agent) || {}).stance)}`, tabindex: 0 });
+      const r = 6 + Math.min(4, (p.likes || []).length * .8);
+      g.append(svgEl('circle', { cx: a.x, cy: a.y, r }));
+      const tt = svgEl('title'); tt.textContent = `#${p.id} ${p.agent}: ${short(p.text || '(sebar ulang)', 120)}`; g.append(tt);
+      g.addEventListener('click', () => openPost(p.id));
+      g.addEventListener('keydown', (e) => { if (e.key === 'Enter') openPost(p.id); });
+      gd.append(g);
+    }
+    svg.append(gl, gd);
+    const wrap = el('div', 'flow-wrap');
+    const key = el('div', 'viz-key');
+    key.append(el('span', 'key-item shape k-post', 'Unggahan'), el('span', 'key-item shape k-reply', 'Balasan'), el('span', 'key-item shape k-repost', 'Sebar ulang'), el('span', 'key-hint', 'Warna mengikuti sikap agen. Klik titik untuk membuka unggahan.'));
+    wrap.append(key, svg);
+    stage.replaceChildren(wrap);
   }
 
-  function renderHistory() {
-    const box = $('#history');
-    box.replaceChildren();
-    if (!S.runs.length) { box.append(el('div', 'history-empty', 'Simulasi yang Anda jalankan akan tersimpan di sini.')); return; }
-    for (const run of S.runs) {
-      const b = button(`history-item${run.id === S.runId ? ' is-current' : ''}`, null, () => { closeHistory(); openRun(run.id); });
-      b.append(el('span', `status-dot is-${run.status}`), el('span', 'history-title', run.title || 'Simulasi tanpa judul'),
-        el('span', 'history-meta', [formatDate(run.created_at), PROVIDERS[run.provider] || run.provider, `${(run.events || []).length} pendapat`, statusLabel(run.status)].filter(Boolean).join(' · ')));
-      box.append(b);
+  function card(title, sub) { const c = el('section', 'dyn-card'); const h = el('header'); h.append(el('h3', '', title)); if (sub) h.append(el('span', '', sub)); c.append(h); return c; }
+  function renderDyn() {
+    const stage = $('#dyn-stage'), run = S.run;
+    const list = run ? visiblePosts(run) : [];
+    if (!run || !list.length) { vizEmpty(stage, 'Belum ada data', 'Grafik aktivitas, sebaran sikap, dan aktor berpengaruh muncul setelah simulasi berjalan.'); return; }
+    const wrap = el('div', 'dyn-grid');
+    // Activity per round
+    const rounds = Math.max(1, ...list.map((p) => p.round));
+    const per = Array.from({ length: rounds }, () => ({ post: 0, reply: 0, repost: 0 }));
+    list.forEach((p) => { per[p.round - 1][p.kind === 'reply' ? 'reply' : p.kind === 'repost' ? 'repost' : 'post']++; });
+    const max = Math.max(1, ...per.map((r) => r.post + r.reply + r.repost));
+    const c1 = card('Aktivitas per putaran', `${list.length} unggahan`);
+    const cw = Math.max(260, rounds * 46), ch = 150;
+    const svg = svgEl('svg', { viewBox: `0 0 ${cw} ${ch + 24}`, class: 'bars' });
+    const bw = Math.min(30, (cw - 20) / rounds - 12);
+    for (let g = 0; g <= 2; g++) { const y = 6 + (ch - 6) * g / 2; svg.append(svgEl('line', { x1: 0, x2: cw, y1: y, y2: y, class: 'grid-line' })); }
+    per.forEach((r, i) => {
+      const x = 10 + i * ((cw - 20) / rounds) + ((cw - 20) / rounds - bw) / 2;
+      let y = ch;
+      for (const k of ['post', 'reply', 'repost']) {
+        const h = (r[k] / max) * (ch - 10); if (!h) continue;
+        const rect = svgEl('rect', { x, y: y - h, width: bw, height: h, rx: 3, class: `bar k-${k}` });
+        const tt = svgEl('title'); tt.textContent = `Putaran ${i + 1}: ${r[k]} ${k === 'post' ? 'unggahan' : k === 'reply' ? 'balasan' : 'sebar ulang'}`; rect.append(tt);
+        svg.append(rect); y -= h;
+      }
+      const t = svgEl('text', { x: x + bw / 2, y: ch + 16, class: 'bar-label' }); t.textContent = `P${i + 1}`; svg.append(t);
+    });
+    const key = el('div', 'viz-key'); key.append(el('span', 'key-item k-post', 'Unggahan'), el('span', 'key-item k-reply', 'Balasan'), el('span', 'key-item k-repost', 'Sebar ulang'));
+    c1.append(svg, key); wrap.append(c1);
+    // Stance distribution
+    const c2 = card('Sebaran sikap agen', `${(run.personas || []).length} agen`);
+    const by = new Map(); (run.personas || []).forEach((p) => { const k = stanceName(p.stance); by.set(k, (by.get(k) || 0) + 1); });
+    const bar = el('div', 'stack-bar'), lst = el('div', 'stack-list');
+    const total = Math.max(1, (run.personas || []).length);
+    [...by.entries()].sort((a, b) => b[1] - a[1]).forEach(([k, n]) => {
+      const seg = el('span', `seg ${stanceTone(k)}`); seg.style.flex = String(n); seg.title = `${k}: ${n}`; bar.append(seg);
+      const row = el('div', 'stack-row'); row.append(el('span', `legend-dot ${stanceTone(k)}`), el('span', '', k), el('b', '', `${n} (${Math.round(n / total * 100)}%)`)); lst.append(row);
+    });
+    c2.append(bar, lst); wrap.append(c2);
+    // Influence
+    const st = stats(run, list);
+    const top = [...st.entries()].sort((a, b) => b[1].influence - a[1].influence).slice(0, 6);
+    const maxI = Math.max(1, ...top.map(([, s]) => s.influence));
+    const c3 = card('Agen paling berpengaruh', 'suka, balasan, sebar ulang, pengikut');
+    const inf = el('div', 'inf-list');
+    top.forEach(([name, s]) => {
+      const row = button('inf-row', [], () => selectAgent(name));
+      const track = el('span', 'inf-track'); const fill = el('span', `inf-fill ${stanceTone((persona(run, name) || {}).stance)}`); fill.style.width = `${Math.max(4, s.influence / maxI * 100)}%`; track.append(fill);
+      const nm = el('span', 'inf-name'); nm.append(avatar(run, name, 'xs'), el('span', '', short(name, 22)));
+      row.append(nm, track, el('b', '', fmt(Math.round(s.influence))));
+      inf.append(row);
+    });
+    c3.append(inf); wrap.append(c3);
+    // Top posts
+    const score = (p) => (p.likes || []).length * 2 + list.filter((x) => x.reply_to === p.id || x.repost_of === p.id).length * 3;
+    const best = [...list].filter((p) => p.text).sort((a, b) => score(b) - score(a)).slice(0, 3);
+    const c4 = card('Unggahan paling ramai');
+    best.forEach((p) => {
+      const b = button('mini-post', [], () => openPost(p.id));
+      const head = el('span', 'mini-head'); head.append(avatar(run, p.agent, 'xs'), el('b', '', short(p.agent, 24)), el('span', '', `#${p.id}`));
+      b.append(head, el('span', 'mini-text', short(p.text, 150)), el('span', 'mini-meta', `${(p.likes || []).length} suka, ${list.filter((x) => x.reply_to === p.id).length} balasan`));
+      c4.append(b);
+    });
+    wrap.append(c4);
+    // Interaction matrix
+    const actors = [...st.entries()].sort((a, b) => (b[1].posts + b[1].replies + b[1].reposts) - (a[1].posts + a[1].replies + a[1].reposts)).slice(0, 10).map(([n]) => n);
+    if (actors.length >= 2) {
+      const byId = new Map(list.map((p) => [p.id, p]));
+      const m = new Map(); let mx = 1;
+      for (const p of list) { const src = byId.get(p.reply_to || p.repost_of); if (!src) continue; const k = `${p.agent}>${src.agent}`; m.set(k, (m.get(k) || 0) + 1); mx = Math.max(mx, m.get(k)); }
+      const c5 = card('Siapa menanggapi siapa', 'baris menanggapi kolom'); c5.classList.add('wide');
+      const tbl = el('div', 'matrix'); tbl.style.gridTemplateColumns = `130px repeat(${actors.length}, minmax(26px, 1fr))`;
+      tbl.append(el('span'));
+      actors.forEach((a) => { const h = el('span', 'mx-col'); h.append(avatar(run, a, 'xs')); h.title = a; tbl.append(h); });
+      actors.forEach((r) => {
+        const rh = el('span', 'mx-row'); rh.append(avatar(run, r, 'xs'), el('span', '', short(r, 14))); tbl.append(rh);
+        actors.forEach((c) => {
+          const v = m.get(`${r}>${c}`) || 0;
+          const cellEl = el('span', `mx-cell ${r === c ? 'self' : ''} ${stanceTone((persona(run, r) || {}).stance)}`, v ? String(v) : '');
+          cellEl.style.setProperty('--v', String(v / mx)); cellEl.title = `${r} menanggapi ${c}: ${v} kali`;
+          tbl.append(cellEl);
+        });
+      });
+      c5.append(tbl); wrap.append(c5);
     }
-  }
-
-  function renderLegend(names) {
-    const box = $('#legend');
-    box.hidden = false;
-    box.replaceChildren();
-    box.append(el('h3', '', 'Jenis entitas'));
-    const types = el('div', 'legend-group');
-    for (const [cls, label] of [['topik', 'Topik'], ['putaran', 'Putaran'], ['pendapat', 'Pendapat']]) {
-      const item = el('span', 'legend-item'); item.append(el('span', `legend-swatch ${cls}`), el('span', '', label)); types.append(item);
-    }
-    box.append(types, el('h3', '', 'Agen'));
-    const agents = el('div', 'legend-group');
-    for (const name of names) {
-      const item = button(`legend-item${S.agent === name ? ' is-active' : ''}`, null, () => setAgent(S.agent === name ? null : name));
-      item.setAttribute('aria-pressed', String(S.agent === name));
-      item.append(el('span', `legend-swatch ${tone(name)}`), el('span', '', name));
-      agents.append(item);
-    }
-    box.append(agents);
+    stage.replaceChildren(wrap);
   }
 
   function renderReplay() {
-    const run = S.run, total = allEvents().length;
-    const show = !!run && run.status !== 'running' && total > 1;
-    $('#replay').hidden = !show;
+    const box = $('#replay'), run = S.run;
+    const R = run ? maxRound(run) : 0;
+    const show = !!run && R > 1 && ['network', 'flow', 'dyn'].includes(S.viz);
+    box.hidden = !show;
     if (!show) return;
-    const pos = S.replay === null ? total : S.replay;
-    $('#replay-position').max = String(total);
-    $('#replay-position').value = String(pos);
-    $('#replay-count').textContent = `${pos} / ${total}`;
-    $('#replay').classList.toggle('is-playing', !!S.replayTimer);
+    const range = $('#replay-range');
+    range.max = String(R); range.value = String(S.replay || R);
+    $('#replay-label').textContent = S.replay && S.replay < R ? `Sampai putaran ${S.replay} dari ${R}` : `Semua ${R} putaran`;
+    box.classList.toggle('is-playing', !!S.replayTimer);
   }
+  function stopReplay() { clearInterval(S.replayTimer); S.replayTimer = 0; renderReplay(); }
 
-  function renderNodeCard(node) {
-    const card = $('#node-card');
-    if (!node || !S.run) { card.hidden = true; card.replaceChildren(); return; }
-    const run = S.run, events = visibleEvents();
-    card.hidden = false; card.replaceChildren();
-    const headBox = el('div', 'node-card-head');
-    const title = el('div', 'node-card-title');
-    const close = button('node-card-close', '×', () => Graph.select(null, true));
-    close.setAttribute('aria-label', 'Tutup rincian');
-    const props = el('dl', 'props');
-    const prop = (k, v) => { props.append(el('dt', '', k), el('dd', '', v)); };
-    const body = el('div', 'node-card-body');
-    const actions = el('div', 'node-card-actions');
-    if (node.type === 'topik') {
-      title.append(el('small', '', 'Topik'), el('strong', '', run.title || 'Simulasi'));
-      headBox.append(title, close);
-      prop('Status', statusLabel(run.status)); prop('Sumber AI', PROVIDERS[run.provider] || run.provider);
-      prop('Agen', String(run.agents)); prop('Putaran', String(run.rounds)); prop('Pendapat', String(events.length));
-      body.append(el('p', 'eyebrow', 'Pertanyaan utama'), el('p', 'question', run.question));
-    } else if (node.type === 'agen') {
-      const name = node.label, st = agentStats(name, events);
-      title.append(el('small', '', 'Agen'), el('strong', '', name));
-      headBox.append(avatar(name), title, close);
-      prop('Pendapat', String(st.count)); prop('Menanggapi', st.targets.length ? st.targets.join(', ') : 'Belum ada');
-      prop('Ditanggapi oleh', st.from.length ? st.from.join(', ') : 'Belum ada');
-      body.append(el('p', 'context-text', ROLES[name] || 'Agen dalam simulasi.'));
-      actions.append(button('btn btn-secondary', S.agent === name ? 'Tampilkan semua agen' : 'Sorot di linimasa', () => { setAgent(S.agent === name ? null : name); if (S.agent) goStep('simulasi'); }));
-    } else if (node.type === 'putaran') {
-      const own = events.filter((e) => e.phase === node.label);
-      title.append(el('small', '', 'Putaran'), el('strong', '', node.label));
-      headBox.append(title, close);
-      prop('Pendapat', String(own.length)); prop('Agen yang berbicara', String(new Set(own.map((e) => e.agent)).size));
-      prop('Saling tanggap', String(own.filter((e) => e.responds_to).length));
-      actions.append(button('btn btn-secondary', S.round === node.label ? 'Tampilkan semua putaran' : 'Saring putaran ini', () => { S.round = S.round === node.label ? 'all' : node.label; renderAll(); }));
-    } else {
-      const i = node.data.index, e = allEvents()[i];
-      if (!e) { card.hidden = true; return; }
-      title.append(el('small', '', `Pendapat #${i + 1}, ${e.phase || ''}`), el('strong', '', e.agent));
-      headBox.append(avatar(e.agent), title, close);
-      prop('Putaran', e.phase || '-');
-      prop('Menanggapi', e.responds_to ? `${e.responds_to}${e.responds_to_phase ? `, ${e.responds_to_phase}` : ''}` : 'Pendapat awal');
-      body.append(renderReport(e.text));
-      actions.append(button('btn btn-secondary', 'Buka di linimasa', () => { goStep('simulasi'); requestAnimationFrame(() => scrollToPost(i)); }));
+  /* Node card */
+  const nodeCard = $('#node-card');
+  function closeCard() { nodeCard.hidden = true; if (Graph.selected) Graph.select(null); }
+  function renderNodeCard(n) {
+    const run = S.run;
+    if (!n || !run) { nodeCard.hidden = true; return; }
+    nodeCard.replaceChildren();
+    const close = button('icon-btn small card-close', icon('x'), () => closeCard(), 'Tutup');
+    const d = n.data || {};
+    if (d.kind === 'topik') {
+      nodeCard.append(close, el('span', 'card-kicker', 'Persoalan'), el('h3', '', run.title), el('p', 'card-text', run.question));
+      const m = el('div', 'card-stats'); m.append(statMini((run.entities || []).length, 'entitas'), statMini((run.relations || []).length, 'hubungan'), statMini((run.personas || []).length, 'agen'));
+      nodeCard.append(m);
+    } else if (d.kind === 'entitas') {
+      const e = d.entity;
+      const k = el('span', `card-kicker kind ${kindTone(e.kind)}`); k.append(el('i'), document.createTextNode(kindName(e.kind)));
+      nodeCard.append(close, k, el('h3', '', e.name));
+      if (e.summary) nodeCard.append(el('p', 'card-text', e.summary));
+      const rels = (run.relations || []).filter((r) => r.source === e.name || r.target === e.name);
+      if (rels.length) {
+        const ul = el('ul', 'card-rels');
+        rels.slice(0, 8).forEach((r) => {
+          const li = el('li');
+          const other = r.source === e.name ? r.target : r.source;
+          li.append(el('span', 'rel-label', r.source === e.name ? r.label : `${r.label} (oleh)`), button('rel-target', other, () => Graph.select(`e:${other}`, true)));
+          ul.append(li);
+        });
+        nodeCard.append(el('span', 'card-sub', 'Hubungan'), ul);
+      }
+      const reps = (run.personas || []).filter((p) => p.entity === e.name);
+      if (reps.length) { const row = el('div', 'card-people'); reps.forEach((p) => row.append(button('person-chip', [avatar(run, p.name, 'xs'), el('span', '', short(p.name, 18))], () => selectAgent(p.name)))); nodeCard.append(el('span', 'card-sub', 'Diwakili agen'), row); }
+      if (posts(run).length) { const act = el('div', 'card-actions'); act.append(button('btn btn-secondary btn-sm', [icon('chat'), el('span', '', 'Tanya agen laporan')], () => openChat('report', `Bagaimana peran ${e.name} dalam hasil simulasi ini?`))); nodeCard.append(act); }
+    } else if (d.kind === 'agen') {
+      const p = d.persona; const s = stats(run).get(p.name) || {};
+      const head = el('div', 'card-person'); const info = el('div');
+      info.append(el('h3', '', p.name), el('span', 'card-role', p.role || 'Agen'));
+      head.append(avatar(run, p.name, 'lg'), info);
+      nodeCard.append(close, head);
+      const chips = el('div', 'card-chips'); chips.append(stanceChip(p.stance)); if (p.entity) chips.append(button('chip-entity', p.entity, () => { setViz('knowledge'); setTimeout(() => Graph.select(`e:${p.entity}`, true), 60); }));
+      nodeCard.append(chips);
+      if (p.background) nodeCard.append(el('p', 'card-text', p.background));
+      const m = el('div', 'card-stats'); m.append(statMini((s.posts || 0) + (s.replies || 0) + (s.reposts || 0), 'unggahan'), statMini(s.likesGot || 0, 'suka'), statMini(s.followers || 0, 'pengikut'));
+      nodeCard.append(m);
+      const act = el('div', 'card-actions');
+      if (posts(run).some((x) => x.agent === p.name)) act.append(button('btn btn-secondary btn-sm', 'Lihat unggahan', () => { S.agent = p.name; S.limit = 60; goStep('simulasi'); }));
+      if (posts(run).length) act.append(button('btn btn-primary btn-sm', [icon('chat'), el('span', '', 'Ajak bicara')], () => openChat(p.name)));
+      if (act.childElementCount) nodeCard.append(act);
     }
-    card.append(headBox, props);
-    if (body.childNodes.length) card.append(body);
-    if (actions.childNodes.length) { if (!body.childNodes.length) actions.style.paddingTop = '4px'; card.append(actions); }
+    nodeCard.hidden = false;
+  }
+  function statMini(v, label) { const d = el('div', 'stat-mini'); d.append(el('b', '', fmt(v)), el('span', '', label)); return d; }
+  function selectAgent(name) {
+    if (!['knowledge', 'network'].includes(S.viz)) setViz((S.run.posts || []).length ? 'network' : 'knowledge');
+    const id = `a:${name}`;
+    setTimeout(() => { if (Graph.has(id)) Graph.select(id, true); }, 50);
   }
 
+  /* Tooltip */
+  const tip = el('div', 'graph-tip'); tip.hidden = true; $('#graph-stage').append(tip);
+  Graph.on.hover = (n, x, y) => {
+    if (!n) { tip.hidden = true; return; }
+    const d = n.data || {};
+    tip.replaceChildren();
+    if (d.kind === 'entitas') { tip.append(el('b', '', d.entity.name), el('span', '', kindName(d.entity.kind))); }
+    else if (d.kind === 'agen') { tip.append(el('b', '', d.persona.name), el('span', '', `${d.persona.role || ''}${d.persona.stance ? `, ${stanceName(d.persona.stance)}` : ''}`)); }
+    else { tip.append(el('b', '', S.run ? S.run.title : ''), el('span', '', 'Persoalan')); }
+    const r = $('#graph-stage').getBoundingClientRect();
+    tip.style.left = `${clamp(x - r.left + 14, 6, r.width - 220)}px`; tip.style.top = `${clamp(y - r.top + 14, 6, r.height - 60)}px`;
+    tip.hidden = false;
+  };
+  Graph.on.select = (n) => renderNodeCard(n);
+
+  /* ------------------------------------------------------------------ */
+  /* Work pane                                                           */
+  /* ------------------------------------------------------------------ */
+  const workBody = $('#work-body');
+  function stepState(run, id) {
+    const i = stageIndex(run), running = run.status === 'running';
+    const has = { graf: (run.entities || []).length > 0, lingkungan: (run.personas || []).length > 0, simulasi: posts(run).length > 0, laporan: !!run.report, interaksi: Object.keys(run.chats || {}).length > 0 };
+    const idx = { graf: 0, lingkungan: 1, simulasi: 2, laporan: 3, interaksi: 4 }[id];
+    if (id === 'interaksi') return has.simulasi ? (has.interaksi ? 'done' : 'ready') : 'wait';
+    if (has[id] && (i > idx || !running)) return 'done';
+    if (running && i === idx) return 'active';
+    if (has[id]) return 'done';
+    return 'wait';
+  }
+  function autoStep(run) {
+    if (run.status === 'running') return ['graf', 'lingkungan', 'simulasi', 'simulasi', 'laporan'][stageIndex(run)];
+    if (run.report) return 'laporan';
+    if (posts(run).length) return 'simulasi';
+    if ((run.personas || []).length) return 'lingkungan';
+    return 'graf';
+  }
   function renderStepper() {
-    const nav = $('#stepper');
-    nav.replaceChildren();
-    const st = S.run ? stepStates(S.run) : {};
+    const nav = $('#stepper'); nav.replaceChildren();
+    if (!S.run) { nav.hidden = true; return; }
+    nav.hidden = false;
     STEPS.forEach(([id, label], i) => {
-      const state = st[id] || '';
-      const b = button(`step${state}${S.run && S.step === id ? ' is-active' : ''}`, null, () => goStep(id));
-      b.disabled = !S.run;
-      if (S.run && S.step === id) b.setAttribute('aria-current', 'step');
-      const num = el('span', 'step-num', state === ' is-done' ? '✓' : String(i + 1)); num.setAttribute('aria-hidden', 'true');
-      b.append(num, el('span', 'step-label', label));
+      const st = stepState(S.run, id);
+      const b = button(`step is-${st}${S.step === id ? ' is-current' : ''}`, [], () => { S.stepManual = true; goStep(id); });
+      const n = el('span', 'step-num'); if (st === 'done') n.append(icon('check')); else n.textContent = String(i + 1);
+      b.append(n, el('span', 'step-label', label));
+      b.setAttribute('aria-current', S.step === id ? 'step' : 'false');
       nav.append(b);
     });
   }
-
-  function viewHead(n, title, text) {
-    const h = el('header', 'view-head');
-    h.append(el('p', 'eyebrow', `Langkah ${n}`), el('h1', '', title));
-    if (text) h.append(el('p', '', text));
-    return h;
+  function viewHead(title, text, extra) {
+    const h = el('header', 'view-head'); const t = el('div');
+    t.append(el('h2', '', title)); if (text) t.append(el('p', '', text));
+    h.append(t); if (extra) h.append(extra); return h;
+  }
+  function waiting(title, text, busy) {
+    const w = el('div', `waiting${busy ? ' is-busy' : ''}`);
+    const orb = el('div', 'orb'); orb.append(el('i'), el('i'), el('i'));
+    w.append(orb, el('strong', '', title), el('p', '', text)); return w;
+  }
+  function progressCard(run) {
+    const c = el('section', `card status-card s-${run.status}`);
+    const top = el('div', 'status-top');
+    const dot = el('span', `status-dot is-${run.status}`);
+    const txt = el('div', 'status-text');
+    txt.append(el('b', '', run.status === 'running' ? STAGE_LABEL[run.stage] || 'Berjalan' : run.status === 'completed' ? 'Simulasi selesai' : run.status === 'failed' ? 'Simulasi gagal' : 'Simulasi dihentikan'));
+    txt.append(el('span', '', `${PROVIDER_NAME[run.provider] || run.provider}, ${run.agents} agen, ${run.rounds} putaran, ${fmt(run.calls || 0)} permintaan AI`));
+    top.append(dot, txt);
+    if (run.status === 'running') top.append(button('btn btn-danger btn-sm', 'Hentikan', cancelRun));
+    else top.append(button('btn btn-secondary btn-sm', [icon('retry'), el('span', '', 'Jalankan ulang')], () => rerun(run)));
+    c.append(top);
+    if (run.status === 'running') { const bar = el('div', 'progress'); const f = el('span'); f.style.width = `${run.progress || 2}%`; bar.append(f); c.append(bar); }
+    if (run.error) c.append(el('p', 'status-error', run.error));
+    return c;
   }
 
   function viewWelcome() {
-    const v = el('div', 'welcome');
-    const art = svgEl('svg', { class: 'welcome-art', viewBox: '0 0 320 120', 'aria-hidden': 'true' });
-    const pts = [[160, 60, 16, 'topic'], [62, 30, 10, 0], [258, 28, 10, 3], [40, 92, 9, 1], [280, 94, 9, 4], [110, 104, 8, 2], [214, 106, 8, 5]];
-    pts.slice(1).forEach(([x, y]) => art.append(svgEl('line', { x1: 160, y1: 60, x2: x, y2: y, class: 'wa-line' })));
-    art.append(svgEl('path', { d: 'M62 30 Q160 -6 258 28', class: 'wa-arc tone-0' }), svgEl('path', { d: 'M40 92 Q160 140 280 94', class: 'wa-arc tone-1' }));
-    pts.forEach(([x, y, r, t], i) => { const c = svgEl('circle', { cx: x, cy: y, r, class: `wa-node ${t === 'topic' ? 'is-topic' : `tone-${t}`}` }); c.style.animationDelay = `${i * 90}ms`; art.append(c); });
-    v.append(art, el('p', 'eyebrow', 'RASI Bengkulu'), el('h1', '', 'Uji kebijakan sebelum diterapkan.'),
-      el('p', '', 'Tulis persoalan, lalu biarkan beberapa agen AI dengan sudut pandang berbeda membahasnya. Hasilnya berupa graf hubungan, linimasa diskusi, dan laporan.'));
-    const ol = el('ol', 'welcome-steps');
-    for (const [t, d] of [['Tulis persoalan', 'Judul, pertanyaan utama, dan latar belakang situasinya.'], ['Pilih sumber AI', 'Claude, ChatGPT, atau DeepSeek yang sudah terpasang di komputer ini.'], ['Amati diskusi', 'Graf tumbuh setiap kali agen berpendapat atau menanggapi.'], ['Baca laporan', 'Ringkasan temuan, titik sepakat, dan hal yang perlu diperiksa.']]) {
-      const li = el('li'); const box = el('div'); box.append(el('strong', '', t), el('span', '', d)); li.append(box); ol.append(li);
-    }
-    v.append(ol, button('btn btn-primary', 'Mulai simulasi pertama', openSetup));
-    return v;
+    const w = el('div', 'welcome');
+    const hero = el('div', 'welcome-hero');
+    const logo = el('img', 'welcome-logo'); logo.src = '/logo.svg'; logo.alt = '';
+    hero.append(logo, el('h1', '', 'Selamat datang di RASI'), el('p', '', 'Uji sebuah kebijakan atau isu di dunia digital lebih dulu. Agen AI dengan beragam kepentingan akan berdiskusi, lalu RASI menyusun prediksinya.'));
+    const go = button('btn btn-primary btn-lg', [icon('plus'), el('span', '', 'Mulai simulasi')], () => openSetup());
+    hero.append(go);
+    const steps = el('div', 'welcome-steps');
+    [['doc', 'Masukkan persoalan', 'Tulis pertanyaan dan unggah bahan seperti berita, laporan, atau rancangan kebijakan.'],
+      ['graph', 'AI membangun dunia', 'Graf pengetahuan dan agen dengan persona berbeda dibuat dari bahan Anda.'],
+      ['users', 'Lihat dan tanyai', 'Ikuti diskusi agen, baca laporan prediksi, lalu ajak bicara agen mana pun.']].forEach(([ic, t, x], i) => {
+      const s = el('div', 'welcome-step'); const ii = el('span', 'ws-icon'); ii.append(icon(ic));
+      s.append(ii, el('b', '', `${i + 1}. ${t}`), el('p', '', x)); steps.append(s);
+    });
+    const ex = el('div', 'welcome-examples'); ex.append(el('span', '', 'Atau coba contoh:'));
+    EXAMPLES.forEach((e) => ex.append(button('chip', e.label, () => openSetup(e))));
+    const prov = el('div', 'welcome-providers');
+    prov.append(el('span', 'wp-title', 'Mesin AI di komputer ini'));
+    S.providers.forEach((p) => {
+      const r = el('div', `wp-row ${p.available ? 'ok' : ''}`);
+      r.append(el('span', 'wp-dot'), el('b', '', p.label), el('span', '', p.available ? 'Siap' : 'Belum siap'));
+      if (p.id === 'custom') r.append(button('link-btn', 'Atur', () => openSettings()));
+      prov.append(r);
+    });
+    w.append(hero, steps, ex, prov);
+    return w;
   }
 
-  function viewPersoalan(run) {
+  function viewGraf(run) {
     const v = el('div', 'view');
-    v.append(viewHead(1, 'Persoalan', 'Bahan yang dibahas oleh para agen.'));
-    const q = el('section', 'card card-pad'); q.append(el('h3', '', 'Pertanyaan utama'), el('p', 'question', run.question));
-    const c = el('section', 'card card-pad'); c.append(el('h3', '', 'Situasi atau kebijakan'));
-    const ctx = el('p', `context-text${S.contextOpen ? '' : ' is-clamped'}`, run.context);
-    c.append(ctx);
-    if (String(run.context || '').length > 420) c.append(button('more-btn', S.contextOpen ? 'Ringkas' : 'Tampilkan semua', () => { S.contextOpen = !S.contextOpen; renderWork(true); }));
-    const meta = el('section', 'card card-pad');
-    const kv = el('dl', 'kv');
-    const row = (k, val) => { const d = el('div'); const dd = el('dd'); if (val instanceof Node) dd.append(val); else dd.textContent = clean(val); d.append(el('dt', '', k), dd); kv.append(d); };
-    const chip = el('span', 'status-chip'); chip.append(el('span', `status-dot is-${run.status}`), el('span', '', statusLabel(run.status)));
-    row('Status', chip); row('Sumber AI', PROVIDERS[run.provider] || run.provider); row('Jumlah agen', `${run.agents} agen`);
-    row('Putaran', `${run.rounds} putaran`); row('Dibuat', formatDate(run.created_at, true));
-    meta.append(kv);
-    v.append(q, c, meta);
+    v.append(viewHead('Bahan dan graf pengetahuan', 'AI memetakan entitas dan hubungan dari bahan Anda. Klik entitas untuk melihatnya di graf.'));
+    const q = el('section', 'card question-card');
+    q.append(el('span', 'card-kicker', 'Pertanyaan simulasi'), el('p', 'question', run.question));
+    const meta = el('div', 'meta-row');
+    meta.append(el('span', '', formatDate(run.created_at, true)), el('span', '', PROVIDER_NAME[run.provider] || run.provider));
+    q.append(meta);
+    const docs = run.docs || [];
+    if (docs.length || run.context) {
+      const d = el('div', 'doc-chips');
+      docs.forEach((x) => { const c = el('span', 'doc-chip'); c.append(icon('doc'), el('span', '', short(x.name, 34)), el('em', '', `${fmt(x.chars)} karakter`)); d.append(c); });
+      if (run.context) { const c = el('span', 'doc-chip'); c.append(icon('doc'), el('span', '', 'Teks tempelan'), el('em', '', `${fmt(run.context.length)} karakter`)); d.append(c); }
+      q.append(d);
+    }
+    v.append(q);
+    if (run.status === 'running' && run.stage === 'graph' && !(run.entities || []).length) { v.append(progressCard(run), waiting('Membaca bahan', 'AI sedang mencari tokoh, lembaga, tempat, kebijakan, dan hubungan di antaranya.', true)); return v; }
+    const ents = run.entities || [];
+    if (!ents.length) {
+      if (run.status !== 'running') v.append(progressCard(run));
+      v.append(waiting(posts(run).length ? 'Simulasi versi lama' : 'Belum ada graf', posts(run).length ? 'Simulasi ini dibuat sebelum fitur graf pengetahuan ada. Jalankan ulang untuk mendapatkannya.' : 'Graf tidak sempat dibuat.'));
+      return v;
+    }
+    const m = el('div', 'metrics');
+    m.append(metric(ents.length, 'Entitas', 'tone-0'), metric((run.relations || []).length, 'Hubungan', 'tone-3'), metric(new Set(ents.map((e) => kindName(e.kind))).size, 'Jenis', 'tone-1'));
+    v.append(m);
+    const groups = new Map();
+    ents.forEach((e) => { const k = kindName(e.kind); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(e); });
+    const sec = el('section', 'card');
+    sec.append(el('h3', 'card-title', 'Entitas'));
+    for (const [k, list] of groups) {
+      const g = el('div', 'ent-group');
+      const h = el('span', `ent-kind ${kindTone(k)}`); h.append(el('i'), document.createTextNode(`${k} (${list.length})`));
+      const row = el('div', 'ent-chips');
+      list.forEach((e) => { const b = button(`ent-chip ${kindTone(e.kind)}`, e.name, () => { setViz('knowledge'); setTimeout(() => Graph.select(`e:${e.name}`, true), 60); }); b.title = clean(e.summary || e.name); row.append(b); });
+      g.append(h, row); sec.append(g);
+    }
+    v.append(sec);
+    const rels = run.relations || [];
+    if (rels.length) {
+      const r = el('section', 'card'); r.append(el('h3', 'card-title', 'Hubungan utama'));
+      const ul = el('ul', 'rel-list');
+      rels.slice(0, 14).forEach((x) => { const li = el('li'); li.append(el('b', '', x.source), el('span', 'rel-verb', x.label), el('b', '', x.target)); ul.append(li); });
+      r.append(ul);
+      if (rels.length > 14) r.append(el('p', 'muted', `Dan ${rels.length - 14} hubungan lain di graf.`));
+      v.append(r);
+    }
     return v;
   }
+  function metric(v, label, tone) { const d = el('div', `metric ${tone || ''}`); d.append(el('b', '', fmt(v)), el('span', '', label)); return d; }
 
-  function viewAgen(run, events) {
+  function viewLingkungan(run) {
     const v = el('div', 'view');
-    v.append(viewHead(2, 'Agen', 'Setiap agen mewakili satu sudut pandang. Pilih agen untuk menyorotnya di graf dan linimasa.'));
-    const names = agentList(run, events);
-    const max = Math.max(1, ...names.map((n) => agentStats(n, events).count));
-    const grid = el('div', 'agent-grid');
-    for (const name of names) {
-      const st = agentStats(name, events);
-      const card = button(`agent-card ${tone(name)}${S.agent === name ? ' is-active' : ''}`, null, () => { setAgent(S.agent === name ? null : name); Graph.select(S.agent ? `a:${name}` : null); });
-      card.setAttribute('aria-pressed', String(S.agent === name));
-      const top = el('div', 'agent-card-top'); const nm = el('div');
-      nm.append(el('strong', '', name), el('small', '', st.count ? `${st.count} pendapat` : (run.status === 'running' ? 'Menunggu giliran' : 'Belum berpendapat')));
-      top.append(avatar(name, 'lg'), nm);
-      const bar = el('div', 'agent-bar'); const fill = el('span'); fill.style.width = `${st.count / max * 100}%`; bar.append(fill);
-      const stats = el('div', 'agent-stats');
-      for (const [k, val] of [['Menanggapi', st.replies], ['Ditanggapi', st.received]]) { const s = el('span', '', `${k} `); s.append(el('b', '', String(val))); stats.append(s); }
-      card.append(top, el('p', '', ROLES[name] || 'Agen dalam simulasi.'), bar, stats);
-      grid.append(card);
+    const ps = run.personas || [];
+    v.append(viewHead('Lingkungan simulasi', 'Agen dibuat dari graf pengetahuan. Masing-masing punya peran, sikap awal, dan kepentingan.'));
+    if (!ps.length) {
+      if (run.status === 'running') v.append(progressCard(run), waiting(stageIndex(run) < 1 ? 'Menunggu graf selesai' : 'Membangun agen', stageIndex(run) < 1 ? 'Agen dibuat setelah graf pengetahuan siap.' : 'AI sedang menulis persona setiap agen.', stageIndex(run) >= 1));
+      else v.append(progressCard(run), waiting('Belum ada agen', 'Simulasi berhenti sebelum agen dibuat.'));
+      return v;
     }
+    const by = new Map(); ps.forEach((p) => { const k = stanceName(p.stance); by.set(k, (by.get(k) || 0) + 1); });
+    const dist = el('section', 'card');
+    dist.append(el('h3', 'card-title', `${ps.length} agen`));
+    const bar = el('div', 'stack-bar'); const lg = el('div', 'stack-inline');
+    [...by.entries()].sort((a, b) => b[1] - a[1]).forEach(([k, n]) => { const s = el('span', `seg ${stanceTone(k)}`); s.style.flex = String(n); bar.append(s); const l = el('span'); l.append(el('i', `legend-dot ${stanceTone(k)}`), document.createTextNode(`${k} ${n}`)); lg.append(l); });
+    dist.append(bar, lg); v.append(dist);
+    const st = stats(run);
+    const grid = el('div', 'persona-grid');
+    ps.forEach((p) => {
+      const s = st.get(p.name) || {};
+      const c = el('article', 'persona');
+      const head = el('div', 'persona-head'); const info = el('div', 'persona-info');
+      info.append(el('b', '', p.name), el('span', '', p.role || 'Agen'));
+      head.append(avatar(run, p.name), info, stanceChip(p.stance));
+      c.append(head);
+      if (p.background) c.append(el('p', 'persona-bg', p.background));
+      const foot = el('div', 'persona-foot');
+      if (p.entity) foot.append(el('span', 'persona-ent', p.entity));
+      if (posts(run).length) foot.append(el('span', 'persona-stat', `${(s.posts || 0) + (s.replies || 0) + (s.reposts || 0)} unggahan, ${s.likesGot || 0} suka`));
+      c.append(foot);
+      const act = el('div', 'persona-act');
+      act.append(button('link-btn', 'Lihat di graf', () => selectAgent(p.name)));
+      if (posts(run).some((x) => x.agent === p.name)) act.append(button('link-btn', 'Unggahan', () => { S.agent = p.name; S.limit = 60; S.stepManual = true; goStep('simulasi'); }));
+      if (posts(run).length) act.append(button('link-btn strong', 'Ajak bicara', () => openChat(p.name)));
+      c.append(act);
+      grid.append(c);
+    });
     v.append(grid);
     return v;
   }
 
-  function scrollToPost(i) {
-    const p = workBody.querySelector(`.post[data-index="${i}"]`);
-    if (p) p.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  function postEl(run, p, byId) {
+    const a = el('article', `post k-${p.kind}`); a.id = `post-${p.id}`;
+    const pp = persona(run, p.agent);
+    a.append(avatar(run, p.agent));
+    const body = el('div', 'post-body');
+    const head = el('div', 'post-head');
+    const name = button('post-name', p.agent, () => selectAgent(p.agent));
+    head.append(name, el('span', 'post-role', pp ? pp.role : ''), el('span', 'post-meta', `P${p.round}, #${p.id}`));
+    body.append(head);
+    if (p.kind === 'repost') { const k = el('span', 'post-kind'); k.append(icon('repost'), document.createTextNode('menyebarkan ulang')); body.append(k); }
+    const parent = byId.get(p.reply_to);
+    if (parent) { const ctx = button('post-context', [], () => openPost(parent.id)); ctx.append(el('span', '', `Membalas ${parent.agent}`), el('em', '', short(parent.text, 90))); body.append(ctx); }
+    if (p.text) body.append(el('p', 'post-text', p.text));
+    const orig = byId.get(p.repost_of);
+    if (orig) {
+      const q = button('quote', [], () => openPost(orig.id));
+      const qh = el('span', 'quote-head'); qh.append(avatar(run, orig.agent, 'xs'), el('b', '', orig.agent), el('span', '', `#${orig.id}`));
+      q.append(qh, el('span', 'quote-text', short(orig.text, 220)));
+      body.append(q);
+    }
+    const replies = posts(run).filter((x) => x.reply_to === p.id).length, reposts = posts(run).filter((x) => x.repost_of === p.id).length, likes = (p.likes || []).length;
+    const foot = el('div', 'post-foot');
+    const act = (ic, n, title, cls) => { const s = el('span', `post-act ${cls || ''}${n ? ' has' : ''}`); s.append(icon(ic), el('span', '', n ? fmt(n) : '')); s.title = title; return s; };
+    foot.append(act('reply', replies, `${replies} balasan`), act('repost', reposts, `${reposts} sebar ulang`, 'rp'), act('heart', likes, likes ? `Disukai ${p.likes.join(', ')}` : 'Belum disukai', 'lk'));
+    body.append(foot);
+    a.append(body);
+    return a;
   }
-
-  function viewSimulasi(run, events) {
+  function viewSimulasi(run) {
     const v = el('div', 'view');
-    v.append(viewHead(3, 'Simulasi', 'Linimasa diskusi antaragen. Pilih pendapat untuk melihat posisinya di graf.'));
-    const total = (Number(run.agents) || 0) * (Number(run.rounds) || 0);
-    if (run.status === 'running') {
-      const pct = clamp(Number(run.progress) || 0, 0, 100);
-      const box = el('section', 'card progress-card');
-      const top = el('div', 'progress-top');
-      const last = events[events.length - 1];
-      top.append(el('strong', '', last ? `${last.phase || 'Diskusi'} sedang berlangsung` : 'Menyiapkan agen'), el('span', '', `${pct}%`));
-      const bar = el('div', 'progress'); bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-valuenow', String(pct)); bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100');
-      const fill = el('span'); fill.style.width = `${pct}%`; bar.append(fill);
-      const foot = el('div', 'progress-foot');
-      foot.append(el('span', '', `${events.length} dari ${total} pendapat, lalu laporan`));
-      const cancel = button('btn btn-danger', 'Batalkan', async () => {
-        cancel.disabled = true;
-        try { await api(`/api/runs/${encodeURIComponent(run.id)}/cancel`, { method: 'POST' }); openRun(run.id); }
-        catch (err) { cancel.disabled = false; box.append(el('div', 'alert', `Tidak dapat membatalkan: ${err.message}`)); }
+    v.append(viewHead('Simulasi media sosial', 'Agen mengunggah, membalas, menyebarkan ulang, menyukai, dan mengikuti, berdasarkan persona dan ingatan masing-masing.'));
+    v.append(progressCard(run));
+    const all = posts(run);
+    if (all.length || stageIndex(run) >= 2) {
+      const c = counts(run);
+      const m = el('div', 'metrics five');
+      m.append(metric(c.posts, 'Unggahan', 'tone-0'), metric(c.replies, 'Balasan', 'tone-3'), metric(c.reposts, 'Sebar ulang', 'tone-1'), metric(c.likes, 'Suka', 'tone-4'), metric(c.follows, 'Ikuti', 'tone-5'));
+      v.append(m);
+    }
+    if (run.status === 'running' && stageIndex(run) <= 2) v.append(injectBox(run));
+    if (!all.length) {
+      v.append(run.status === 'running' ? waiting(stageIndex(run) < 2 ? 'Menyiapkan dunia simulasi' : 'Putaran pertama dimulai', stageIndex(run) < 2 ? 'Simulasi dimulai setelah graf dan agen siap.' : 'Agen sedang membaca persoalan dan menulis unggahan pertama.', stageIndex(run) >= 2) : waiting('Belum ada unggahan', 'Simulasi berhenti sebelum agen beraktivitas.'));
+      return v;
+    }
+    const R = maxRound(run);
+    const bar = el('div', 'feed-bar');
+    const chips = el('div', 'chips scroll');
+    const chip = (label, val) => { const b = button(`chip${S.round === val ? ' is-on' : ''}`, label, () => { S.round = val; S.limit = 60; renderWork(true); }); return b; };
+    chips.append(chip('Semua', 0)); for (let r = 1; r <= R; r++) chips.append(chip(`Putaran ${r}`, r));
+    const sort = el('div', 'segmented small');
+    [['new', 'Terbaru'], ['old', 'Kronologis'], ['top', 'Terpopuler']].forEach(([k, l]) => { const b = button('', l, () => { S.sort = k; renderWork(true); }); b.setAttribute('aria-checked', String(S.sort === k)); b.setAttribute('role', 'radio'); sort.append(b); });
+    bar.append(chips, sort);
+    v.append(bar);
+    if (S.agent) { const f = el('div', 'filter-pill'); f.append(avatar(run, S.agent, 'xs'), el('span', '', `Hanya unggahan ${S.agent}`), button('icon-btn small', icon('x'), () => { S.agent = null; renderWork(true); }, 'Hapus filter')); v.append(f); }
+    const byId = new Map(all.map((p) => [p.id, p]));
+    let list = all.filter((p) => (!S.round || p.round === S.round) && (!S.agent || p.agent === S.agent));
+    const score = (p) => (p.likes || []).length * 2 + all.filter((x) => x.reply_to === p.id || x.repost_of === p.id).length * 3;
+    if (S.sort === 'new') list = [...list].reverse(); else if (S.sort === 'top') list = [...list].sort((a, b) => score(b) - score(a) || b.id - a.id);
+    const feed = el('div', 'feed');
+    if (run.status === 'running' && stageIndex(run) === 2 && S.sort === 'new') { const t = el('div', 'typing'); t.append(el('span', 'dots'), el('span', '', 'Agen sedang menulis')); t.firstChild.append(el('i'), el('i'), el('i')); feed.append(t); }
+    const inj = (run.injections || []).filter((x) => !S.round || x.round === S.round);
+    const injCard = (x) => { const c = el('div', 'inject-card'); c.append(icon('bolt'), el('div')); c.lastChild.append(el('b', '', `Kejadian disisipkan, putaran ${x.round}`), el('p', '', x.text)); return c; };
+    const shown = list.slice(0, S.limit);
+    if (S.sort === 'top') { inj.forEach((x) => feed.append(injCard(x))); shown.forEach((p) => feed.append(postEl(run, p, byId))); }
+    else {
+      const desc = S.sort === 'new';
+      const placed = new Set();
+      shown.forEach((p) => {
+        if (!desc) inj.forEach((x, i) => { if (!placed.has(i) && x.round <= p.round) { placed.add(i); feed.append(injCard(x)); } });
+        feed.append(postEl(run, p, byId));
+        if (desc) inj.forEach((x, i) => { const next = shown[shown.indexOf(p) + 1]; if (!placed.has(i) && x.round === p.round && (!next || next.round < x.round)) { placed.add(i); feed.append(injCard(x)); } });
       });
-      foot.append(cancel);
-      box.append(top, bar, foot);
-      v.append(box);
+      inj.forEach((x, i) => { if (!placed.has(i)) feed.append(injCard(x)); });
     }
-    if (run.error) v.append(el('div', 'alert', typeof run.error === 'string' ? run.error : JSON.stringify(run.error)));
-
-    const metrics = el('div', 'metrics');
-    for (const [k, val] of [['Agen aktif', new Set(events.map((e) => e.agent)).size], ['Putaran', new Set(events.map((e) => e.phase).filter(Boolean)).size], ['Pendapat', events.length], ['Saling tanggap', events.filter((e) => e.responds_to).length]]) {
-      const m = el('div', `metric tone-${[0, 3, 1, 4][metrics.childElementCount]}`); m.append(el('strong', '', String(val)), el('span', '', k)); metrics.append(m);
-    }
-    v.append(metrics);
-    if (events.length) v.append(shareCard(run, events));
-
-    const phases = phaseList(run, events).filter((p) => events.some((e) => e.phase === p));
-    const filters = el('div', 'filters');
-    const chips = el('div', 'chips');
-    for (const [val, label] of [['all', 'Semua putaran'], ...phases.map((p) => [p, p])]) {
-      const c = button(`chip${S.round === val ? ' is-active' : ''}`, label, () => { S.round = val; renderAll(); });
-      c.setAttribute('aria-pressed', String(S.round === val));
-      chips.append(c);
-    }
-    if (S.agent) {
-      const c = button(`chip is-active ${tone(S.agent)}`, null, () => setAgent(null));
-      c.append(el('span', 'legend-swatch'), el('span', '', `${S.agent}  ×`));
-      c.setAttribute('aria-label', `Hapus saringan ${S.agent}`);
-      chips.append(c);
-    }
-    filters.append(chips);
-    v.append(filters);
-
-    const shown = events.map((e, i) => [e, i]).filter(([e]) => (!S.agent || e.agent === S.agent) && (S.round === 'all' || e.phase === S.round));
-    if (!shown.length) {
-      const empty = el('div', 'empty-state');
-      empty.append(el('strong', '', events.length ? 'Tidak ada pendapat yang cocok' : 'Belum ada pendapat'),
-        el('p', '', events.length ? 'Ubah saringan putaran atau agen.' : (run.status === 'running' ? 'Pendapat pertama akan muncul sebentar lagi.' : 'Simulasi ini tidak memiliki pendapat agen.')));
-      v.append(empty);
-    }
-    let phase = null;
-    const selIndex = Graph.selected && Graph.selected.startsWith('e:') ? Number(Graph.selected.slice(2)) : null;
-    for (const [e, i] of shown) {
-      if (e.phase !== phase) { phase = e.phase; v.append(el('div', 'round-head', phase || 'Diskusi')); }
-      const post = el('article', `post ${tone(e.agent)}${selIndex === i ? ' is-selected' : ''}${i >= S.seen ? ' is-new' : ''}`);
-      post.dataset.index = String(i);
-      const body = el('div');
-      const meta = el('div', 'post-meta');
-      meta.append(el('strong', '', e.agent), el('span', '', `#${i + 1}`));
-      body.append(meta);
-      if (e.responds_to) {
-        const r = el('div', 'post-reply');
-        r.append(svgIcon('M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v3'), document.createTextNode('Menanggapi '));
-        r.append(el('b', tone(e.responds_to), e.responds_to));
-        body.append(r);
-      }
-      const open = S.expanded.has(i);
-      const text = renderReport(e.text);
-      text.classList.add('post-text');
-      if (!open) text.classList.add('is-clamped');
-      body.append(text);
-      if (String(e.text || '').length > 380) {
-        body.append(button('more-btn', open ? 'Ringkas' : 'Selengkapnya', (ev) => { ev.stopPropagation(); if (open) S.expanded.delete(i); else S.expanded.add(i); renderWork(true); }));
-      }
-      post.append(avatar(e.agent), body);
-      post.addEventListener('click', () => Graph.select(selIndex === i ? null : `e:${i}`, true));
-      v.append(post);
-    }
-    if (run.status === 'running' && S.replay === null) {
-      const t = el('div', 'typing'); const dots = el('i'); dots.append(el('span'), el('span'), el('span'));
-      t.append(dots, el('span', '', events.length >= total ? 'Menyusun laporan' : 'Agen berikutnya sedang menyusun pendapat'));
-      v.append(t);
-    }
+    if (!list.length) feed.append(el('p', 'muted center', 'Tidak ada unggahan untuk pilihan ini.'));
+    v.append(feed);
+    if (list.length > S.limit) v.append(button('btn btn-secondary more', `Tampilkan ${Math.min(60, list.length - S.limit)} lagi`, () => { S.limit += 60; renderWork(true); }));
     return v;
   }
-  function svgIcon(d) {
-    const s = svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
-    s.append(svgEl('path', { d }));
-    return s;
+  function injectBox(run) {
+    const box = el('section', 'card inject');
+    const h = el('div', 'inject-head'); const ic = el('span', 'inject-icon'); ic.append(icon('bolt'));
+    const t = el('div'); t.append(el('b', '', 'Sisipkan kejadian'), el('span', '', 'Agen akan bereaksi pada putaran berikutnya. Misalnya: Gubernur mengumumkan penundaan kebijakan.'));
+    h.append(ic, t);
+    const row = el('div', 'inject-row');
+    const ta = el('textarea'); ta.id = 'inject-text'; ta.rows = 2; ta.maxLength = 800; ta.placeholder = 'Tulis kejadian baru...'; ta.dataset.keep = '1';
+    const send = button('btn btn-primary', 'Sisipkan', async () => {
+      const text = ta.value.trim(); if (!text) { ta.focus(); return; }
+      send.disabled = true;
+      try { await api(`/api/runs/${run.id}/inject`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) }); ta.value = ''; toast('Kejadian akan dibaca agen di putaran berikutnya.', 'ok'); refresh(); }
+      catch (e) { toast(e.message, 'bad'); } finally { send.disabled = false; }
+    });
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send.click(); });
+    row.append(ta, send);
+    box.append(h, row);
+    if ((run.pending || []).length) { const p = el('div', 'pending'); run.pending.forEach((x) => p.append(el('span', 'pending-item', `Menunggu putaran berikutnya: ${short(x, 80)}`))); box.append(p); }
+    return box;
   }
 
   function viewLaporan(run) {
     const v = el('div', 'view');
-    v.append(viewHead(4, 'Laporan', 'Ringkasan hasil diskusi yang disusun setelah semua putaran selesai.'));
     if (!run.report) {
-      const empty = el('div', 'empty-state');
-      empty.append(el('strong', '', 'Laporan belum tersedia'), el('p', '', run.status === 'running' ? 'Laporan disusun otomatis setelah putaran terakhir.' : 'Simulasi ini berhenti sebelum laporan disusun.'));
-      v.append(empty);
+      v.append(viewHead('Laporan prediksi', 'Agen laporan menyusun prediksi dari seluruh aktivitas simulasi.'));
+      if (run.status === 'running') v.append(progressCard(run), waiting(run.stage === 'report' ? 'Laporan sedang ditulis' : 'Menunggu simulasi selesai', run.stage === 'report' ? 'Agen laporan membaca seluruh linimasa dan menyusun prediksi.' : 'Laporan disusun setelah semua putaran selesai.', run.stage === 'report'));
+      else v.append(progressCard(run), waiting('Laporan belum tersedia', 'Simulasi berhenti sebelum laporan disusun. Gunakan Jalankan ulang untuk mencoba lagi.'));
       return v;
     }
-    const report = renderReport(typeof run.report === 'string' ? run.report : JSON.stringify(run.report, null, 2));
-    const actions = el('div', 'report-actions');
-    const copy = button('btn btn-secondary', 'Salin laporan', async () => {
-      try { await navigator.clipboard.writeText(String(run.report)); copy.textContent = 'Tersalin'; }
-      catch (_) { copy.textContent = 'Gagal menyalin'; }
-      setTimeout(() => { copy.textContent = 'Salin laporan'; }, 1600);
-    });
-    actions.append(copy);
-    const heads = [...report.querySelectorAll('h5')];
-    const toc = el('div', 'toc');
-    heads.forEach((h) => toc.append(button('chip', h.textContent, () => h.scrollIntoView({ behavior: 'smooth', block: 'start' }))));
-    const doc = el('article', 'card report-doc'); doc.append(report);
-    v.append(actions);
-    if (heads.length > 1) v.append(toc);
-    v.append(doc);
+    const tools = el('div', 'head-tools');
+    tools.append(button('icon-btn', icon('copy'), async () => { try { await navigator.clipboard.writeText(run.report); toast('Laporan disalin.', 'ok'); } catch (e) { toast('Gagal menyalin.', 'bad'); } }, 'Salin laporan'));
+    tools.append(button('icon-btn', icon('download'), () => {
+      const blob = new Blob([`# ${run.title}\n\n${run.question}\n\n${run.report}\n`], { type: 'text/markdown' });
+      const a = el('a'); a.href = URL.createObjectURL(blob); a.download = `RASI ${run.title.replace(/[\\/:*?"<>|]/g, '')}.md`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }, 'Unduh laporan (.md)'));
+    v.append(viewHead('Laporan prediksi', run.title, tools));
+    const c = counts(run);
+    const m = el('div', 'metrics'); m.append(metric((run.personas || []).length, 'Agen', 'tone-0'), metric(maxRound(run), 'Putaran', 'tone-3'), metric(c.total, 'Unggahan', 'tone-1'), metric(c.likes, 'Suka', 'tone-4'));
+    v.append(m);
+    const body = renderMarkdown(run.report);
+    const heads = [...body.querySelectorAll('h3')];
+    if (heads.length > 2) {
+      const toc = el('div', 'chips scroll toc');
+      heads.forEach((h) => toc.append(button('chip', h.textContent, () => { const t = document.getElementById(h.id); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); })));
+      v.append(toc);
+    }
+    const doc = el('article', 'card report'); doc.append(body); v.append(doc);
+    const ask = el('section', 'card ask-card');
+    ask.append(el('b', '', 'Ada yang ingin ditanyakan?'), el('p', '', 'Tanya agen laporan tentang alasan di balik prediksi, atau ajak bicara agen tertentu.'));
+    ask.append(button('btn btn-primary', [icon('chat'), el('span', '', 'Tanya agen laporan')], () => openChat('report')));
+    v.append(ask, el('p', 'disclaimer', 'Hasil ini adalah gambaran kemungkinan dari simulasi AI, bukan survei atau kepastian.'));
     return v;
+  }
+
+  const SUGGEST = {
+    report: ['Apa prediksi paling penting dari simulasi ini?', 'Kelompok mana yang paling dirugikan dan mengapa?', 'Apa yang sebaiknya dilakukan pemerintah dalam sebulan ke depan?'],
+    agent: ['Mengapa Anda bersikap seperti itu?', 'Apa yang bisa membuat Anda berubah pikiran?', 'Apa kekhawatiran terbesar Anda?']
+  };
+  function viewInteraksi(run) {
+    const v = el('div', 'view chat-view');
+    v.append(viewHead('Interaksi', 'Tanya agen laporan, atau ajak bicara agen untuk memahami alasan di balik sikapnya.'));
+    if (!posts(run).length) { v.append(waiting('Belum bisa mengobrol', run.status === 'running' ? 'Obrolan tersedia setelah agen mulai beraktivitas.' : 'Simulasi ini belum memiliki aktivitas agen.')); return v; }
+    const targets = el('div', 'chat-targets');
+    const tBtn = (id, label, sub, av) => {
+      const b = button(`chat-target${S.chatTarget === id ? ' is-on' : ''}`, [], () => { S.chatTarget = id; renderWork(false); });
+      const info = el('span', 'ct-info'); info.append(el('b', '', short(label, 20)), el('span', '', short(sub, 24)));
+      b.append(av, info);
+      const n = ((run.chats || {})[id] || []).length; if (n) b.append(el('span', 'ct-count', String(n / 2 | 0)));
+      return b;
+    };
+    const rlogo = el('span', 'avatar report-av'); const img = el('img'); img.src = '/logo.svg'; img.alt = ''; rlogo.append(img);
+    targets.append(tBtn('report', 'Agen laporan', 'Merangkum seluruh simulasi', rlogo));
+    (run.personas || []).forEach((p) => targets.append(tBtn(p.name, p.name, p.role || stanceName(p.stance), avatar(run, p.name))));
+    targets.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { targets.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+    v.append(targets);
+    const target = S.chatTarget === 'report' || persona(run, S.chatTarget) ? S.chatTarget : 'report';
+    const thread = el('div', 'chat-thread');
+    const msgs = [...((run.chats || {})[target] || [])];
+    if (S.chatPending && S.chatPending.target === target) msgs.push({ role: 'user', text: S.chatPending.text });
+    const p = persona(run, target);
+    if (!msgs.length) {
+      const e = el('div', 'chat-empty');
+      if (p) { e.append(avatar(run, p.name, 'lg'), el('b', '', p.name), el('span', '', `${p.role || ''}${p.stance ? `, ${stanceName(p.stance)}` : ''}`)); }
+      else { const big = rlogo.cloneNode(true); big.classList.add('lg'); e.append(big, el('b', '', 'Agen laporan'), el('span', '', 'Bertanya tentang hasil, alasan, dan rekomendasi')); }
+      const sg = el('div', 'suggest');
+      (p ? SUGGEST.agent : SUGGEST.report).forEach((s) => sg.append(button('chip', s, () => sendChat(s))));
+      e.append(sg); thread.append(e);
+    }
+    msgs.forEach((m) => {
+      const row = el('div', `msg ${m.role === 'user' ? 'me' : 'them'}`);
+      if (m.role !== 'user') row.append(p ? avatar(run, p.name, 'sm') : (() => { const r = rlogo.cloneNode(true); r.classList.add('sm'); return r; })());
+      const bub = el('div', 'bubble'); if (m.role === 'user') bub.textContent = clean(m.text); else bub.append(renderMarkdown(m.text));
+      row.append(bub); thread.append(row);
+    });
+    if (S.chatBusy && S.chatPending && S.chatPending.target === target) { const row = el('div', 'msg them'); const t = el('div', 'bubble typing-bubble'); t.append(el('i'), el('i'), el('i')); row.append(t); thread.append(row); }
+    v.append(thread);
+    const form = el('form', 'chat-input');
+    const ta = el('textarea'); ta.id = 'chat-text'; ta.rows = 1; ta.maxLength = 2000; ta.dataset.keep = '1';
+    ta.placeholder = p ? `Tulis pesan untuk ${p.name}...` : 'Tanya agen laporan...';
+    const send = button('send-btn', icon('send'), null, 'Kirim'); send.type = 'submit'; send.disabled = S.chatBusy;
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
+    ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(140, ta.scrollHeight)}px`; });
+    form.addEventListener('submit', (e) => { e.preventDefault(); const t = ta.value.trim(); if (t && !S.chatBusy) { ta.value = ''; sendChat(t); } });
+    form.append(ta, send);
+    v.append(form);
+    setTimeout(() => { thread.scrollTop = thread.scrollHeight; const on = targets.querySelector('.is-on'); if (on) targets.scrollLeft = Math.max(0, on.offsetLeft - 40); }, 0);
+    return v;
+  }
+  async function sendChat(text) {
+    const run = S.run; if (!run || S.chatBusy) return;
+    const target = S.chatTarget === 'report' || persona(run, S.chatTarget) ? S.chatTarget : 'report';
+    S.chatBusy = true; S.chatPending = { target, text }; renderWork(false);
+    try {
+      const r = await api(`/api/runs/${run.id}/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target, message: text }) });
+      if (S.run && S.run.id === run.id) { S.run.chats = S.run.chats || {}; S.run.chats[target] = r.messages; S.sig = signature(S.run); }
+    } catch (e) { toast(e.message, 'bad'); }
+    S.chatBusy = false; S.chatPending = null;
+    if (S.step === 'interaksi') renderWork(false); renderStepper();
+    setTimeout(() => { const t = $('#chat-text'); t && t.focus(); }, 30);
+  }
+  function openChat(target, draft) {
+    S.chatTarget = target; S.stepManual = true; goStep('interaksi');
+    if (draft) setTimeout(() => { const t = $('#chat-text'); if (t) { t.value = draft; t.focus(); } }, 30);
+  }
+  function openPost(id) {
+    if (!S.run) return;
+    S.round = 0; S.agent = null; S.sort = 'old';
+    const idx = posts(S.run).findIndex((p) => p.id === id);
+    S.limit = Math.max(60, idx + 10);
+    S.stepManual = true; goStep('simulasi');
+    setTimeout(() => { const n = document.getElementById(`post-${id}`); if (n) { n.scrollIntoView({ behavior: 'smooth', block: 'center' }); n.classList.add('flash'); setTimeout(() => n.classList.remove('flash'), 1600); } }, 60);
   }
 
   function renderWork(keepScroll) {
     const top = workBody.scrollTop;
-    workBody.replaceChildren();
-    if (!S.run) { if (S.loaded) workBody.append(viewWelcome()); return; }
-    const events = visibleEvents();
-    const view = { persoalan: viewPersoalan, agen: viewAgen, simulasi: viewSimulasi, laporan: viewLaporan }[S.step] || viewSimulasi;
-    workBody.append(view(S.run, events));
+    const keep = {};
+    workBody.querySelectorAll('[data-keep]').forEach((x) => { keep[x.id] = { v: x.value, f: document.activeElement === x, s: x.selectionStart, e: x.selectionEnd }; });
+    let view;
+    const run = S.run;
+    if (!run) view = S.loaded ? viewWelcome() : el('div');
+    else view = ({ graf: viewGraf, lingkungan: viewLingkungan, simulasi: viewSimulasi, laporan: viewLaporan, interaksi: viewInteraksi })[S.step](run);
+    workBody.replaceChildren(view);
+    workBody.classList.toggle('is-chat', !!run && S.step === 'interaksi');
+    for (const id in keep) { const x = document.getElementById(id); if (x) { x.value = keep[id].v; if (keep[id].f) { x.focus(); try { x.setSelectionRange(keep[id].s, keep[id].e); } catch (e) {} } } }
     if (keepScroll) workBody.scrollTop = top;
   }
-
+  function goStep(id) { S.step = id; renderStepper(); renderWork(false); if (id !== 'interaksi') workBody.scrollTop = 0; }
+  function renderTop() {
+    const run = S.run;
+    $('#run-title').textContent = run ? clean(run.title) : 'Riwayat simulasi';
+    $('#run-dot').className = `run-switch-dot${run ? ` is-${run.status}` : ''}`;
+    document.title = run ? `${clean(run.title)}, RASI Bengkulu` : 'RASI Bengkulu';
+  }
   function renderAll(opts = {}) {
-    renderTop();
-    renderStepper();
-    const run = S.run;
-    if (!run) {
-      Graph.clear();
-      $('#graph-empty').hidden = false; $('#legend').hidden = true; $('#replay').hidden = true;
-      renderNodeCard(null);
-      $('#graph-count').textContent = '';
-      $('#flow-stage').replaceChildren(); $('#matrix-stage').replaceChildren();
-      renderWork();
-      return;
-    }
-    const events = visibleEvents();
-    if (opts.reset) Graph.clear();
-    const g = buildGraph(run, events);
-    Graph.setData(g.N, g.L, { reset: !!opts.reset });
-    Graph.pin(S.agent ? `a:${S.agent}` : null);
-    $('#graph-empty').hidden = true;
-    renderLegend(g.names);
-    renderReplay();
-    renderViz();
-    renderWork(!opts.reset && opts.keepScroll !== false);
-    const sel = Graph.selected;
-    if (sel) Graph.select(sel); else renderNodeCard(null);
-    S.seen = events.length;
+    renderTop(); renderStepper(); renderWork(opts.keepScroll); renderViz();
+    if (Graph.selected && !opts.keepCard) renderNodeCard(null);
   }
-
 
   /* ------------------------------------------------------------------ */
-  /* Flow and matrix visualisations                                      */
+  /* Data flow                                                           */
   /* ------------------------------------------------------------------ */
-  function vizEmpty(title, text) {
-    const box = el('div', 'graph-empty viz-empty');
-    box.append(el('strong', '', title), el('p', '', text));
-    return box;
-  }
-  function shareCard(run, events) {
-    const card = el('section', 'card card-pad share');
-    card.append(el('h3', '', 'Porsi bicara'));
-    const names = agentList(run, events).filter((n) => events.some((e) => e.agent === n));
-    const bar = el('div', 'share-bar');
-    const legend = el('div', 'share-legend');
-    for (const name of names) {
-      const c = events.filter((e) => e.agent === name).length, pct = c / events.length * 100;
-      const seg = el('span', tone(name)); seg.style.width = `${pct}%`; seg.title = `${name}: ${c} pendapat`;
-      bar.append(seg);
-      const item = button(`share-item ${tone(name)}${S.agent === name ? ' is-active' : ''}`, null, () => setAgent(S.agent === name ? null : name));
-      item.append(el('span', 'legend-swatch'), el('span', '', name), el('b', '', `${Math.round(pct)}%`));
-      legend.append(item);
-    }
-    card.append(bar, legend);
-    return card;
-  }
-
-  function renderFlow() {
-    const box = $('#flow-stage');
-    box.replaceChildren();
-    const run = S.run;
-    if (!run) return;
-    const all = visibleEvents();
-    const events = all.map((e, i) => [e, i]).filter(([e]) => e.agent && (S.round === 'all' || e.phase === S.round));
-    if (!events.length) { box.append(vizEmpty('Alur masih kosong', 'Urutan bicara antaragen akan tergambar setelah agen mulai berpendapat.')); return; }
-    const names = agentList(run, all);
-    const left = 196, right = 40, top = 92;
-    const rowH = clamp(((box.clientHeight || 500) - top - 80) / Math.max(1, names.length), 54, 84);
-    const avail = Math.max(320, box.clientWidth || 600);
-    const step = Math.max(40, (avail - left - right) / events.length);
-    const width = left + step * events.length + right, height = top + rowH * names.length + 70;
-    const X = (k) => left + step * (k + .5), Y = (name) => top + rowH * (names.indexOf(name) + .5);
-    const svg = svgEl('svg', { class: 'flow-svg', width, height, viewBox: `0 0 ${width} ${height}` });
-    const defs = svgEl('defs');
-    const mk = svgEl('marker', { id: 'farrow', viewBox: '0 0 10 10', refX: '9', refY: '5', markerWidth: '7', markerHeight: '7', markerUnits: 'userSpaceOnUse', orient: 'auto' });
-    const mp = svgEl('path', { d: 'M0 1 L9 5 L0 9 z' }); mp.style.fill = 'var(--edge-strong)'; mk.append(mp); defs.append(mk); svg.append(defs);
-    // round bands
-    let k0 = 0;
-    events.forEach(([e], k) => {
-      const last = k === events.length - 1 || events[k + 1][0].phase !== e.phase;
-      if (!last) return;
-      const band = svgEl('rect', { class: `flow-band${(names.length && k0 % 2) ? '' : ''}`, x: left + step * k0 + 2, y: top - 40, width: step * (k - k0 + 1) - 4, height: rowH * names.length + 48, rx: 12 });
-      const label = svgEl('text', { class: 'flow-band-label', x: left + step * k0 + 14, y: top - 18 });
-      label.textContent = clean(e.phase || 'Diskusi');
-      svg.append(band, label);
-      k0 = k + 1;
-    });
-    // lanes
-    names.forEach((name) => {
-      const y = Y(name);
-      const g = svgEl('g', { class: `flow-lane ${tone(name)}${S.agent && S.agent !== name ? ' is-dim' : ''}` });
-      g.append(svgEl('line', { x1: left - 6, x2: width - right / 2, y1: y, y2: y }));
-      g.append(svgEl('circle', { class: 'flow-ava', cx: 30, cy: y, r: 13 }));
-      const ini = svgEl('text', { class: 'flow-ini', x: 30, y }); ini.textContent = initials(name);
-      const nm = svgEl('text', { class: 'flow-name', x: 52, y: y - 3 }); nm.textContent = short(name, 20);
-      const ct = svgEl('text', { class: 'flow-sub', x: 52, y: y + 12 }); ct.textContent = `${all.filter((e) => e.agent === name).length} pendapat`;
-      g.append(ini, nm, ct);
-      g.addEventListener('click', () => setAgent(S.agent === name ? null : name));
-      svg.append(g);
-    });
-    // speaking order
-    svg.append(svgEl('polyline', { class: 'flow-order', points: events.map(([e], k) => `${X(k).toFixed(1)},${Y(e.agent).toFixed(1)}`).join(' ') }));
-    // replies
-    events.forEach(([e], k) => {
-      if (!e.responds_to || !names.includes(e.responds_to)) return;
-      let j = -1;
-      for (let m = k - 1; m >= 0; m--) if (events[m][0].agent === e.responds_to) { j = m; break; }
-      const x1 = j >= 0 ? X(j) : X(k) - step * .7, y1 = Y(e.responds_to), x2 = X(k), y2 = Y(e.agent);
-      const dy = y2 - y1, sign = dy >= 0 ? 1 : -1;
-      const ex = x2, ey = y2 - sign * 10;
-      const path = svgEl('path', { class: `flow-reply ${tone(e.agent)}${S.agent && S.agent !== e.agent && S.agent !== e.responds_to ? ' is-dim' : ''}`, d: `M${x1} ${y1 + sign * 9}C${x1} ${(y1 + ey) / 2} ${ex} ${(y1 + ey) / 2} ${ex} ${ey}`, 'marker-end': 'url(#farrow)' });
-      svg.append(path);
-    });
-    // dots
-    const sel = Graph.selected && Graph.selected.startsWith('e:') ? Number(Graph.selected.slice(2)) : null;
-    events.forEach(([e, i], k) => {
-      const g = svgEl('g', { class: `flow-dot ${tone(e.agent)}${sel === i ? ' is-selected' : ''}${S.agent && S.agent !== e.agent ? ' is-dim' : ''}`, transform: `translate(${X(k).toFixed(1)} ${Y(e.agent).toFixed(1)})`, tabindex: '0', role: 'button', 'aria-label': clean(`Pendapat ${i + 1} dari ${e.agent}`) });
-      g.append(svgEl('circle', { class: 'ring', r: 15 }), svgEl('circle', { class: 'dot', r: 10 }));
-      const t = svgEl('text', { class: 'flow-num' }); t.textContent = String(i + 1); g.append(t);
-      const title = svgEl('title'); title.textContent = clean(`${e.agent}, ${e.phase || ''}${e.responds_to ? `, menanggapi ${e.responds_to}` : ''}`); g.append(title);
-      const pick = () => Graph.select(sel === i ? null : `e:${i}`, true);
-      g.addEventListener('click', pick);
-      g.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(); } });
-      svg.append(g);
-    });
-    const note = svgEl('text', { class: 'flow-note', x: left, y: height - 22 });
-    note.textContent = 'Garis abu-abu: urutan bicara. Lengkung berwarna: tanggapan langsung ke agen lain.';
-    svg.append(note);
-    box.append(svg);
-  }
-
-  function renderMatrix() {
-    const box = $('#matrix-stage');
-    box.replaceChildren();
-    const run = S.run;
-    if (!run) return;
-    const all = visibleEvents();
-    const events = all.filter((e) => e.agent && (S.round === 'all' || e.phase === S.round));
-    if (!events.length) { box.append(vizEmpty('Matriks masih kosong', 'Statistik interaksi akan muncul setelah agen mulai berpendapat.')); return; }
-    const names = agentList(run, all);
-    const wrap = el('div', 'matrix-wrap');
-    const nameCell = (tag, name) => {
-      const c = el(tag, 'mx-name');
-      const b = button(`mx-agent${S.agent === name ? ' is-active' : ''}`, null, () => setAgent(S.agent === name ? null : name));
-      b.append(avatar(name, 'sm'), el('span', '', name));
-      c.append(b); return c;
-    };
-
-    // Reply matrix
-    const c1 = el('section', 'viz-card');
-    c1.append(el('h3', '', 'Siapa menanggapi siapa'), el('p', '', 'Baris menanggapi kolom. Warna makin pekat berarti makin sering.'));
-    const replies = events.filter((e) => e.responds_to);
-    if (!replies.length) c1.append(el('div', 'viz-inline-empty', 'Belum ada tanggapan langsung antaragen pada simulasi ini. Tanggapan biasanya muncul mulai putaran kedua.'));
-    else {
-      const max = Math.max(1, ...names.flatMap((a) => names.map((b) => replies.filter((e) => e.agent === a && e.responds_to === b).length)));
-      const table = el('table', 'matrix');
-      const head = el('tr'); head.append(el('th'));
-      names.forEach((n) => { const th = el('th', 'mx-col'); th.title = n; th.append(avatar(n, 'sm')); head.append(th); });
-      head.append(el('th', 'mx-total', 'Total'));
-      const thead = el('thead'); thead.append(head); table.append(thead);
-      const tbody = el('tbody');
-      for (const a of names) {
-        const tr = el('tr'); tr.append(nameCell('th', a));
-        let total = 0;
-        for (const b of names) {
-          const c = replies.filter((e) => e.agent === a && e.responds_to === b).length; total += c;
-          const td = el('td', `mx-cell ${tone(a)}${a === b ? ' is-diag' : ''}${c ? '' : ' is-zero'}`, c ? String(c) : '');
-          if (c) td.style.setProperty('--mx', `${Math.round(18 + c / max * 70)}%`);
-          td.title = `${a} menanggapi ${b}: ${c} kali`;
-          tr.append(td);
-        }
-        tr.append(el('td', 'mx-total', String(total)));
-        tbody.append(tr);
-      }
-      table.append(tbody);
-      const scroller = el('div', 'mx-scroll'); scroller.append(table);
-      c1.append(scroller);
-    }
-
-    // Activity per round
-    const phases = phaseList(run, all).filter((p) => all.some((e) => e.phase === p) && (S.round === 'all' || p === S.round));
-    const c2 = el('section', 'viz-card');
-    c2.append(el('h3', '', 'Keaktifan per putaran'), el('p', '', 'Ukuran lingkaran menunjukkan jumlah pendapat agen pada putaran tersebut.'));
-    const maxA = Math.max(1, ...names.flatMap((a) => phases.map((p) => events.filter((e) => e.agent === a && e.phase === p).length)));
-    const t2 = el('table', 'activity');
-    const h2 = el('tr'); h2.append(el('th'));
-    phases.forEach((p) => h2.append(el('th', 'act-col', p.replace('Putaran ', 'P'))));
-    h2.append(el('th', 'act-col', 'Total'));
-    const th2 = el('thead'); th2.append(h2); t2.append(th2);
-    const tb2 = el('tbody');
-    const maxT = Math.max(1, ...names.map((a) => events.filter((e) => e.agent === a).length));
-    for (const a of names) {
-      const tr = el('tr'); tr.append(nameCell('th', a));
-      for (const p of phases) {
-        const c = events.filter((e) => e.agent === a && e.phase === p).length;
-        const td = el('td', `act-cell ${tone(a)}`);
-        if (c) { const b = el('span', 'bubble', String(c)); const size = 18 + c / maxA * 14; b.style.width = b.style.height = `${size}px`; td.append(b); }
-        else td.append(el('span', 'bubble is-zero'));
-        td.title = `${a}, ${p}: ${c} pendapat`;
-        tr.append(td);
-      }
-      const total = events.filter((e) => e.agent === a).length;
-      const tt = el('td', `act-total ${tone(a)}`);
-      const bar = el('span', 'act-bar'); const fill = el('span'); fill.style.width = `${total / maxT * 100}%`; bar.append(fill);
-      tt.append(bar, el('b', '', String(total)));
-      tr.append(tt); tb2.append(tr);
-    }
-    t2.append(tb2);
-    const sc2 = el('div', 'mx-scroll'); sc2.append(t2);
-    c2.append(sc2);
-    wrap.append(c1, c2);
-    box.append(wrap);
-  }
-
-  function vizCaption() {
-    const ev = visibleEvents().filter((e) => e.agent && (S.round === 'all' || e.phase === S.round));
-    const size = Graph.size;
-    $('#graph-count').textContent = !S.run ? '' : S.viz === 'graph' ? `${size.nodes} entitas, ${size.links} relasi`
-      : S.viz === 'flow' ? `${ev.length} pendapat dalam urutan bicara` : `${ev.filter((e) => e.responds_to).length} tanggapan langsung`;
-  }
-  function renderViz() {
-    vizCaption();
-    if (S.viz === 'flow') renderFlow();
-    else if (S.viz === 'matrix') renderMatrix();
-  }
-  function setViz(v) {
-    S.viz = v;
-    $('#viz-area').dataset.viz = v;
-    document.querySelectorAll('.viz-switch button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.viz === v)));
-    $('#graph-tools').hidden = v !== 'graph';
-    vizCaption();
-    try { localStorage.setItem('rasi-viz', v); } catch (_) { /* optional */ }
-    renderViz();
-  }
-
-  function goStep(id) { S.step = id; renderStepper(); renderWork(false); workBody.scrollTop = 0; }
-  function setAgent(name) { S.agent = name; renderAll(); }
-
-  Graph.on.select = (node, fromUser) => {
-    renderNodeCard(node);
-    if (S.viz === 'flow' && S.run) renderFlow();
-    workBody.querySelectorAll('.post.is-selected').forEach((p) => p.classList.remove('is-selected'));
-    if (node && node.type === 'pendapat') {
-      const p = workBody.querySelector(`.post[data-index="${node.data.index}"]`);
-      if (p) { p.classList.add('is-selected'); if (fromUser) p.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
-    }
-  };
-  const tip = el('div', 'graph-tip'); tip.hidden = true; $('#graph-stage').append(tip);
-  Graph.on.hover = (node, x, y) => {
-    if (!node || !S.run) { tip.hidden = true; return; }
-    const events = visibleEvents();
-    let kind = '', title = node.label, sub = '';
-    if (node.type === 'agen') { const st = agentStats(node.label, events); kind = 'Agen'; sub = `${st.count} pendapat, ${st.received} kali ditanggapi`; }
-    else if (node.type === 'topik') { kind = 'Topik'; title = S.run.title; sub = `${events.length} pendapat dari ${S.run.agents} agen`; }
-    else if (node.type === 'putaran') { kind = 'Putaran'; sub = `${events.filter((e) => e.phase === node.label).length} pendapat`; }
-    else { const e = allEvents()[node.data.index]; kind = `Pendapat ${node.label}`; title = e ? e.agent : ''; sub = e ? (e.responds_to ? `Menanggapi ${e.responds_to}` : 'Pendapat awal') : ''; }
-    tip.className = `graph-tip ${node.tone || ''}`;
-    tip.replaceChildren(el('small', '', kind), el('strong', '', short(title, 48)), el('span', '', sub));
-    const r = $('#graph-stage').getBoundingClientRect();
-    tip.hidden = false;
-    const w = tip.offsetWidth;
-    tip.style.left = `${clamp(x - r.left + 14, 8, r.width - w - 8)}px`;
-    tip.style.top = `${clamp(y - r.top + 16, 8, r.height - 70)}px`;
-  };
-  Graph.on.zoom = (k) => { $('#zoom-value').textContent = `${Math.round(k * 100)}%`; };
-
-  /* ------------------------------------------------------------------ */
-  /* Data loading                                                        */
-  /* ------------------------------------------------------------------ */
-  async function loadHistory(autoOpen = true) {
-    try {
-      const data = await api('/api/runs');
-      S.runs = Array.isArray(data.runs) ? data.runs : [];
-      S.loaded = true;
-      renderHistory(); renderTop();
-      if (autoOpen && !S.runId && S.runs.length) openRun(S.runs[0].id);
-      else if (!S.runs.length && !S.run) renderAll();
-    } catch (err) {
-      S.loaded = true;
-      $('#history').replaceChildren(el('div', 'history-empty', `Riwayat tidak dapat dimuat: ${err.message}`));
-      if (!S.run) renderAll();
-    }
-  }
-
-  async function openRun(id) {
-    const switching = id !== S.runId;
-    if (switching) {
-      stopReplay(); S.replay = null; S.agent = null; S.round = 'all'; S.expanded.clear(); S.contextOpen = false; S.step = null; S.seen = Infinity;
-      Graph.select(null);
-    }
-    S.runId = id;
-    clearTimeout(S.timer);
-    try {
-      const run = await api(`/api/runs/${encodeURIComponent(id)}`);
-      if (S.runId !== id) return;
-      const prev = S.run && S.run.id === id ? S.run.status : null;
-      S.run = run;
-      if (!S.step) S.step = defaultStep(run);
-      if (prev === 'running' && run.status !== 'running' && run.report && S.step === 'simulasi') S.step = 'laporan';
-      if (prev === 'running' && run.status === 'running' && S.step === 'agen' && (run.events || []).length) S.step = 'simulasi';
-      renderAll({ reset: switching });
-      if (run.status === 'running') S.timer = setTimeout(() => openRun(id), 2500);
-      if (switching || prev !== run.status) loadHistory(false);
-    } catch (err) {
-      workBody.replaceChildren(el('div', 'view'));
-      workBody.firstChild.append(el('div', 'alert', `Simulasi tidak dapat dimuat: ${err.message}`));
-    }
-  }
-
-  /* Replay */
-  function stopReplay() { clearInterval(S.replayTimer); S.replayTimer = null; }
-  $('#replay-button').addEventListener('click', () => {
-    if (!S.run || S.run.status === 'running') return;
-    const total = allEvents().length;
-    if (S.replayTimer) { stopReplay(); renderReplay(); return; }
-    if (S.replay === null || S.replay >= total) { S.replay = 0; S.round = 'all'; Graph.select(null); S.seen = 0; }
-    if (S.step !== 'simulasi' && S.step !== 'agen') S.step = 'simulasi';
-    S.replayTimer = setInterval(() => {
-      S.replay = Math.min(S.replay + 1, total);
-      if (S.replay >= total) { stopReplay(); S.replay = null; }
-      renderAll();
-      if (S.step === 'simulasi') workBody.scrollTop = workBody.scrollHeight;
-    }, 900);
-    renderAll({ keepScroll: false });
-  });
-  $('#replay-position').addEventListener('input', (e) => {
-    stopReplay();
-    const total = allEvents().length, v = Number(e.target.value);
-    S.replay = v >= total ? null : v;
-    renderAll();
-  });
-
-  /* Graph controls */
-  $('#zoom-in').addEventListener('click', () => Graph.zoomBy(1.2));
-  $('#zoom-out').addEventListener('click', () => Graph.zoomBy(1 / 1.2));
-  $('#fit-graph').addEventListener('click', () => Graph.fit());
-  $('#relayout-graph').addEventListener('click', () => Graph.relayout());
-  $('#edge-labels').addEventListener('change', (e) => { Graph.setLabels(e.target.checked); try { localStorage.setItem('rasi-edge-labels', e.target.checked ? '1' : '0'); } catch (_) { /* optional */ } });
-  try { if (localStorage.getItem('rasi-edge-labels') === '1') { $('#edge-labels').checked = true; Graph.setLabels(true); } } catch (_) { /* optional */ }
-
-  /* Layout switch */
-  function setView(v) {
-    $('#workspace').dataset.view = v;
-    document.querySelectorAll('.view-switch button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.view === v)));
-    try { localStorage.setItem('rasi-view', v); } catch (_) { /* optional */ }
-  }
-  document.querySelectorAll('.view-switch button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
-  let savedView = 'split';
-  try { savedView = localStorage.getItem('rasi-view') || 'split'; } catch (_) { /* optional */ }
-  setView(['graph', 'split', 'work'].includes(savedView) ? savedView : 'split');
-
-  document.querySelectorAll('.viz-switch button').forEach((b) => b.addEventListener('click', () => setViz(b.dataset.viz)));
-  let savedViz = 'graph';
-  try { savedViz = localStorage.getItem('rasi-viz') || 'graph'; } catch (_) { /* optional */ }
-  let flowTimer = 0;
-  new ResizeObserver(() => { if (S.viz === 'flow') { clearTimeout(flowTimer); flowTimer = setTimeout(renderFlow, 120); } }).observe($('#viz-area'));
-
-  /* History popover */
-  const pop = $('#history-pop'), switcher = $('#run-switch');
-  function closeHistory() { pop.hidden = true; switcher.setAttribute('aria-expanded', 'false'); }
-  switcher.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (!pop.hidden) { closeHistory(); return; }
-    const r = switcher.getBoundingClientRect();
-    pop.style.setProperty('--pop-left', `${Math.max(10, r.left)}px`);
+  async function loadHistory() {
+    try { const d = await api('/api/runs'); S.runs = d.runs || []; } catch (e) { S.runs = []; }
     renderHistory();
-    pop.hidden = false; switcher.setAttribute('aria-expanded', 'true');
-  });
-  document.addEventListener('click', (e) => { if (!pop.hidden && !pop.contains(e.target)) closeHistory(); });
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    if (!pop.hidden) closeHistory();
-    else if (Graph.selected && !$('#setup-dialog').open) Graph.select(null, true);
-  });
-  $('#refresh-button').addEventListener('click', () => { loadHistory(false); if (S.runId) openRun(S.runId); });
-
-  /* Theme */
-  $('#theme-toggle').addEventListener('click', () => {
-    const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = t;
-    try { localStorage.setItem('rasi-theme', t); } catch (_) { /* optional */ }
-  });
-
-  /* New simulation sheet */
-  const form = $('#simulation-form'), dialog = $('#setup-dialog'), errorBox = $('#form-error');
-  function showError(msg) { errorBox.textContent = clean(msg); errorBox.hidden = !msg; }
-  function openSetup() { closeHistory(); if (!dialog.open) dialog.showModal(); setTimeout(() => $('#title').focus(), 50); }
-  $('#new-simulation').addEventListener('click', openSetup);
-  $('#close-setup').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
-
-  function renderProviders() {
-    const box = $('#provider-list');
-    box.replaceChildren();
-    let saved = '';
-    try { saved = localStorage.getItem('rasi-provider') || ''; } catch (_) { /* optional */ }
-    const ready = S.providers.filter((p) => p.available);
-    const pick = (ready.find((p) => p.id === saved) || ready.find((p) => p.id === 'claude') || ready[0] || {}).id;
-    for (const p of S.providers) {
-      const row = el('label', `provider-row${p.available ? '' : ' is-off'}`);
-      const input = el('input'); input.type = 'radio'; input.name = 'provider'; input.value = p.id; input.disabled = !p.available; input.checked = p.id === pick;
-      const name = el('strong', '', p.label);
-      name.append(el('span', `tag ${p.available ? 'ok' : 'off'}`, p.available ? 'Siap' : 'Belum tersedia'));
-      row.append(input, name, el('small', '', p.detail), el('span', 'provider-check'));
-      box.append(row);
-    }
-    if (!S.providers.length) box.append(el('div', 'row-loading', 'Tidak ada sumber AI yang dikenali.'));
-    $('#submit-button').disabled = !ready.length;
-    if (!ready.length) showError('Belum ada sumber AI yang siap. Pasang dan masuk ke Claude Code atau Codex, atau atur kunci DeepSeek, lalu buka ulang aplikasi.');
   }
   async function loadProviders() {
-    try { const data = await api('/api/providers'); S.providers = data.providers || []; renderProviders(); }
-    catch (err) { $('#submit-button').disabled = true; $('#provider-list').replaceChildren(el('div', 'row-loading', 'Sumber AI tidak dapat diperiksa.')); showError(err.message); }
+    try { const d = await api('/api/providers'); S.providers = d.providers || []; } catch (e) { S.providers = []; }
+    renderProviders();
   }
-  function updateEstimate() {
-    const a = Number(form.elements.agents.value), r = Number(form.elements.rounds.value);
-    $('#request-estimate').textContent = `${a} agen × ${r} putaran, sekitar ${a * r + 1} permintaan AI termasuk laporan. Makin besar simulasi, makin lama waktu dan kuota yang dipakai.`;
+  function schedule() {
+    clearTimeout(S.timer);
+    if (S.run && S.run.status === 'running') S.timer = setTimeout(refresh, 2000);
   }
-  form.addEventListener('change', (e) => {
-    if (e.target.name === 'provider') { try { localStorage.setItem('rasi-provider', e.target.value); } catch (_) { /* optional */ } }
-    updateEstimate();
-  });
-  $('#context').addEventListener('input', (e) => { $('#char-count').textContent = e.target.value.length.toLocaleString('id-ID'); });
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    showError('');
-    const btn = $('#submit-button'), label = btn.querySelector('span');
-    const payload = {
-      title: $('#title').value.trim(), context: $('#context').value.trim(), question: $('#question').value.trim(),
-      provider: form.elements.provider ? form.elements.provider.value : '',
-      agents: Number(form.elements.agents.value), rounds: Number(form.elements.rounds.value)
-    };
-    if (!payload.title || !payload.context || !payload.question) { showError('Isi judul, pertanyaan utama, dan situasi terlebih dahulu.'); return; }
-    if (!payload.provider) { showError('Pilih sumber AI yang sudah siap.'); return; }
-    btn.disabled = true; label.textContent = 'Menyiapkan…';
+  async function refresh() {
+    if (!S.runId) return;
     try {
-      const data = await api('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      dialog.close(); form.reset(); $('#char-count').textContent = '0'; renderProviders(); updateEstimate();
-      await openRun(data.id);
+      const run = await api(`/api/runs/${S.runId}`);
+      if (run.id !== S.runId) return;
+      const sig = signature(run);
+      const statusChanged = !S.run || S.run.status !== run.status;
+      if (sig !== S.sig) {
+        S.run = run; S.sig = sig;
+        if (!S.stepManual) S.step = autoStep(run);
+        if (!S.vizManual && run.status === 'running') S.viz = stageIndex(run) >= 2 && posts(run).length ? 'network' : 'knowledge';
+        const typing = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.keep;
+        renderTop(); renderStepper(); renderViz();
+        if (!(typing && S.step === 'interaksi')) renderWork(true);
+        if (statusChanged) { loadHistory(); if (run.status === 'completed') toast('Simulasi selesai. Laporan siap dibaca.', 'ok'); else if (run.status === 'failed') toast('Simulasi gagal. Lihat keterangan di panel kanan.', 'bad'); }
+        if (Graph.selected) { /* keep card fresh */ }
+      }
+    } catch (e) { /* retry on next tick */ }
+    schedule();
+  }
+  async function openRun(id) {
+    closeHistory(); stopReplay();
+    S.runId = id; S.run = null; S.sig = ''; S.stepManual = false; S.vizManual = false; S.round = 0; S.agent = null; S.limit = 60; S.replay = null; S.chatTarget = 'report';
+    localStorage.setItem('rasi-last', id);
+    try {
+      const run = await api(`/api/runs/${id}`);
+      S.run = run; S.sig = signature(run); S.step = autoStep(run);
+      const saved = savedViz();
+      S.viz = run.status === 'running' ? (stageIndex(run) >= 2 && posts(run).length ? 'network' : 'knowledge') : (saved || ((run.entities || []).length ? 'knowledge' : 'network'));
+      if (S.viz === 'knowledge' && !(run.entities || []).length && posts(run).length) S.viz = 'network';
+    } catch (e) { toast(e.message, 'bad'); S.runId = null; }
+    closeCard(); renderAll(); renderHistory(); schedule();
+  }
+  function goHome() {
+    clearTimeout(S.timer); stopReplay();
+    S.runId = null; S.run = null; S.sig = ''; localStorage.removeItem('rasi-last');
+    closeCard(); renderAll(); renderHistory();
+  }
+  async function cancelRun() {
+    if (!S.run || !confirm('Hentikan simulasi ini? Hasil yang sudah ada tetap tersimpan.')) return;
+    try { await api(`/api/runs/${S.run.id}/cancel`, { method: 'POST' }); toast('Simulasi dihentikan.'); } catch (e) { toast(e.message, 'bad'); }
+    refresh(); loadHistory();
+  }
+  async function rerun(run) {
+    try {
+      const d = await api(`/api/runs/${run.id}/rerun`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      toast('Simulasi baru dimulai dengan bahan yang sama.', 'ok'); await loadHistory(); openRun(d.id);
+    } catch (e) { toast(e.message, 'bad'); }
+  }
+
+  /* History */
+  const pop = $('#history-pop'), switcher = $('#run-switch');
+  function closeHistory() { pop.hidden = true; switcher.setAttribute('aria-expanded', 'false'); }
+  function renderHistory() {
+    const list = $('#history-list'); list.replaceChildren();
+    if (!S.runs.length) { list.append(el('p', 'history-empty', 'Belum ada simulasi. Buat yang pertama.')); return; }
+    S.runs.forEach((r) => {
+      const row = el('div', `history-item${r.id === S.runId ? ' is-current' : ''}`);
+      const main = button('history-main', [], () => openRun(r.id));
+      main.append(el('span', `status-dot is-${r.status}`), el('span', 'history-title', r.title));
+      const meta = el('span', 'history-meta', `${STATUS[r.status] || r.status}, ${formatDate(r.created_at)}, ${r.agents} agen${r.posts ? `, ${r.posts} unggahan` : ''}`);
+      main.append(meta);
+      row.append(main);
+      if (r.status !== 'running') row.append(button('icon-btn small history-del', icon('trash'), async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Hapus simulasi "${clean(r.title)}"? Tindakan ini tidak bisa dibatalkan.`)) return;
+        try { await api(`/api/runs/${r.id}`, { method: 'DELETE' }); if (S.runId === r.id) goHome(); await loadHistory(); toast('Simulasi dihapus.'); } catch (err) { toast(err.message, 'bad'); }
+      }, 'Hapus simulasi'));
+      list.append(row);
+    });
+  }
+  switcher.addEventListener('click', () => {
+    if (!pop.hidden) { closeHistory(); return; }
+    const r = switcher.getBoundingClientRect();
+    pop.style.setProperty('--pop-left', `${Math.max(8, r.left)}px`);
+    pop.hidden = false; switcher.setAttribute('aria-expanded', 'true'); loadHistory();
+  });
+  document.addEventListener('pointerdown', (e) => { if (!pop.hidden && !pop.contains(e.target) && !switcher.contains(e.target)) closeHistory(); });
+  $('#history-new').addEventListener('click', () => { closeHistory(); openSetup(); });
+  $('#brand').addEventListener('click', goHome);
+
+  /* ------------------------------------------------------------------ */
+  /* Setup sheet                                                         */
+  /* ------------------------------------------------------------------ */
+  const form = $('#simulation-form'), dialog = $('#setup-dialog'), errorBox = $('#form-error');
+  function showError(msg) { errorBox.textContent = clean(msg); errorBox.hidden = !msg; if (msg) errorBox.scrollIntoView({ block: 'nearest' }); }
+  function openSetup(example) {
+    closeHistory(); showError('');
+    if (example) { $('#title').value = example.title; $('#question').value = example.question; $('#context').value = example.context; }
+    renderDocs(); renderProviders(); updateEstimate();
+    if (!dialog.open) dialog.showModal();
+    setTimeout(() => (example ? $('#submit-button') : $('#title')).focus(), 60);
+  }
+  const ex = $('#examples');
+  EXAMPLES.forEach((e) => ex.append(button('chip', e.label, () => { $('#title').value = e.title; $('#question').value = e.question; $('#context').value = e.context; updateEstimate(); })));
+  function renderProviders() {
+    const box = $('#provider-list'); if (!box) return; box.replaceChildren();
+    const saved = localStorage.getItem('rasi-provider');
+    const avail = S.providers.filter((p) => p.available);
+    const pick = (avail.find((p) => p.id === saved) || avail[0] || {}).id;
+    S.providers.forEach((p) => {
+      const row = el('label', `provider${p.available ? '' : ' is-off'}`);
+      const input = el('input'); input.type = 'radio'; input.name = 'provider'; input.value = p.id; input.disabled = !p.available; input.checked = p.id === pick;
+      const logo = el('span', `prov-logo p-${p.id}`, p.id === 'claude' ? 'C' : p.id === 'codex' ? 'G' : 'API');
+      const info = el('span', 'prov-info'); info.append(el('b', '', p.label), el('span', '', p.detail));
+      row.append(input, logo, info);
+      const badge = el('span', `prov-badge ${p.available ? 'ok' : ''}`, p.available ? 'Siap' : 'Belum siap');
+      row.append(badge);
+      if (p.id === 'custom') row.append(button('btn btn-secondary btn-sm', p.available ? 'Ubah' : 'Atur', (e) => { e.preventDefault(); openSettings(); }));
+      box.append(row);
+    });
+    if (!avail.length) box.append(el('p', 'hint warn', 'Belum ada mesin AI yang siap. Masuk ke Claude Code atau Codex di komputer ini, atau atur API kustom.'));
+  }
+  $('#provider-list').addEventListener('change', (e) => { if (e.target.name === 'provider') localStorage.setItem('rasi-provider', e.target.value); });
+  function docChars() { return S.docs.reduce((a, d) => a + d.chars, 0) + $('#context').value.length; }
+  function updateEstimate() {
+    const agents = +$('#agents').value, rounds = +$('#rounds').value;
+    $('#agents-value').textContent = agents; $('#rounds-value').textContent = rounds;
+    for (const r of [$('#agents'), $('#rounds')]) r.style.setProperty('--p', `${(r.value - r.min) / (r.max - r.min) * 100}%`);
+    const chars = docChars();
+    $('#char-count').textContent = `${fmt(chars)} karakter bahan${S.docs.length ? ` dari ${S.docs.length} dokumen` : ''}`;
+    const g = clamp(Math.ceil(chars / 12000), 1, 3);
+    const calls = g + 1 + Math.ceil(agents / 5) * rounds + 1;
+    const lo = Math.max(1, Math.round(calls * 20 / 60)), hi = Math.max(2, Math.round(calls * 60 / 60));
+    const box = $('#request-estimate'); box.replaceChildren();
+    box.append(el('b', '', `Sekitar ${calls} permintaan AI`), el('span', '', `Perkiraan waktu ${lo} sampai ${hi} menit. Satu permintaan melayani hingga lima agen sekaligus agar kuota langganan lebih hemat.`));
+  }
+  ['agents', 'rounds', 'context'].forEach((id) => $(`#${id}`).addEventListener('input', updateEstimate));
+  function renderDocs() {
+    const box = $('#doc-list'); box.replaceChildren();
+    S.docs.forEach((d, i) => {
+      const c = el('div', 'doc-item'); c.append(icon('doc'), el('span', 'doc-name', d.name), el('em', '', `${fmt(d.chars)} karakter`));
+      c.append(button('icon-btn small', icon('x'), () => { S.docs.splice(i, 1); renderDocs(); updateEstimate(); }, `Hapus ${d.name}`));
+      box.append(c);
+    });
+    if (S.uploading) { const c = el('div', 'doc-item is-loading'); c.append(el('span', 'spinner'), el('span', 'doc-name', `Membaca ${S.uploading} berkas...`)); box.append(c); }
+  }
+  async function addFiles(files) {
+    for (const f of files) {
+      if (f.size > 20 * 1024 * 1024) { showError(`${f.name} lebih dari 20 MB.`); continue; }
+      if (S.docs.length >= 10) { showError('Maksimal 10 dokumen.'); break; }
+      S.uploading++; renderDocs();
+      try {
+        const d = await api('/api/extract', { method: 'POST', headers: { 'x-file-name': encodeURIComponent(f.name) }, body: f });
+        S.docs.push({ name: d.name, text: d.text, chars: d.chars }); showError('');
+      } catch (e) { showError(`${f.name}: ${e.message}`); }
+      S.uploading--; renderDocs(); updateEstimate();
+    }
+  }
+  const dz = $('#dropzone'), fileInput = $('#file-input');
+  fileInput.addEventListener('change', () => { addFiles([...fileInput.files]); fileInput.value = ''; });
+  dz.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+  ['dragenter', 'dragover'].forEach((t) => dz.addEventListener(t, (e) => { e.preventDefault(); dz.classList.add('is-over'); }));
+  ['dragleave', 'drop'].forEach((t) => dz.addEventListener(t, (e) => { e.preventDefault(); dz.classList.remove('is-over'); }));
+  dz.addEventListener('drop', (e) => addFiles([...e.dataTransfer.files]));
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => e.preventDefault());
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault(); showError('');
+    const title = $('#title').value.trim(), question = $('#question').value.trim(), context = $('#context').value.trim();
+    const provider = (form.querySelector('input[name=provider]:checked') || {}).value;
+    if (!title) { showError('Isi judul simulasi.'); $('#title').focus(); return; }
+    if (!question) { showError('Tulis apa yang ingin diprediksi.'); $('#question').focus(); return; }
+    if (!context && !S.docs.length) { showError('Unggah dokumen atau tempel teks bahan.'); $('#context').focus(); return; }
+    if (S.uploading) { showError('Tunggu sampai semua berkas selesai dibaca.'); return; }
+    if (!provider) { showError('Pilih mesin AI yang siap dipakai.'); return; }
+    const btn = $('#submit-button'); btn.disabled = true; btn.textContent = 'Memulai...';
+    try {
+      const d = await api('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, question, context, provider, agents: +$('#agents').value, rounds: +$('#rounds').value, docs: S.docs.map(({ name, text }) => ({ name, text })) }) });
+      dialog.close(); form.reset(); S.docs = []; updateEstimate();
+      await loadHistory(); openRun(d.id);
     } catch (err) { showError(err.message); }
-    finally { btn.disabled = !S.providers.some((p) => p.available); label.textContent = 'Mulai'; }
+    btn.disabled = false; btn.textContent = 'Mulai simulasi';
+  });
+  $('#close-setup').addEventListener('click', () => dialog.close());
+  $('#cancel-setup').addEventListener('click', () => dialog.close());
+  $('#new-simulation').addEventListener('click', () => openSetup());
+
+  /* Settings sheet */
+  const sdlg = $('#settings-dialog'), sres = $('#settings-result');
+  function renderPresets() {
+    const box = $('#preset-list'); box.replaceChildren();
+    PRESETS.forEach((p) => box.append(button(`chip${S.preset === p.id ? ' is-on' : ''}`, p.label, () => {
+      S.preset = p.id; if (p.base) $('#set-base').value = p.base; if (p.model) $('#set-model').value = p.model;
+      $('#key-hint').textContent = p.id === 'ollama' ? 'Ollama lokal tidak memerlukan kunci. Pastikan Ollama sedang berjalan.' : 'Buat kunci di situs layanan tersebut lalu tempel di sini.';
+      renderPresets();
+    })));
+  }
+  async function openSettings() {
+    sres.hidden = true;
+    try { const d = await api('/api/settings'); S.settings = d.custom; } catch (e) { S.settings = {}; }
+    const c = S.settings || {};
+    S.preset = c.preset || ''; $('#set-base').value = c.base_url || ''; $('#set-model').value = c.model || ''; $('#set-key').value = '';
+    $('#set-key').placeholder = c.has_key ? 'Kunci tersimpan. Isi hanya jika ingin mengganti.' : 'Tempel kunci API';
+    renderPresets();
+    if (!sdlg.open) sdlg.showModal();
+  }
+  async function saveSettings() {
+    const body = { base_url: $('#set-base').value.trim(), model: $('#set-model').value.trim(), preset: S.preset, api_key: $('#set-key').value.trim() || null };
+    if (!body.base_url || !body.model) throw new Error('Isi alamat API dan nama model.');
+    await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    await loadProviders();
+  }
+  $('#settings-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try { await saveSettings(); sdlg.close(); toast('Pengaturan API disimpan.', 'ok'); if (!S.run) renderWork(); } catch (err) { sres.hidden = false; sres.className = 'settings-result bad'; sres.textContent = clean(err.message); }
+  });
+  $('#test-settings').addEventListener('click', async () => {
+    const b = $('#test-settings'); b.disabled = true; b.textContent = 'Menguji...'; sres.hidden = true;
+    try { await saveSettings(); const r = await api('/api/settings/test', { method: 'POST' }); sres.className = 'settings-result ok'; sres.textContent = `Berhasil. Model menjawab: "${clean(r.reply)}"`; }
+    catch (err) { sres.className = 'settings-result bad'; sres.textContent = clean(err.message); }
+    sres.hidden = false; b.disabled = false; b.textContent = 'Simpan dan uji';
+  });
+  $('#settings-btn').addEventListener('click', openSettings);
+  $('#help-btn').addEventListener('click', () => $('#help-dialog').showModal());
+  document.querySelectorAll('dialog [data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
+  document.querySelectorAll('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
+
+  /* ------------------------------------------------------------------ */
+  /* Controls                                                            */
+  /* ------------------------------------------------------------------ */
+  document.querySelectorAll('#viz-switch [data-viz]').forEach((b) => b.addEventListener('click', () => setViz(b.dataset.viz)));
+  $('#fit-graph').addEventListener('click', () => Graph.fit());
+  $('#relayout-graph').addEventListener('click', () => Graph.relayout());
+  document.querySelectorAll('#zoom [data-zoom]').forEach((b) => b.addEventListener('click', () => Graph.zoomBy(b.dataset.zoom === 'in' ? 1.25 : .8)));
+  const labelsBox = $('#edge-labels');
+  labelsBox.checked = localStorage.getItem('rasi-edge-labels') === '1'; Graph.setLabels(labelsBox.checked);
+  labelsBox.addEventListener('change', () => { Graph.setLabels(labelsBox.checked); localStorage.setItem('rasi-edge-labels', labelsBox.checked ? '1' : '0'); });
+  $('#replay-range').addEventListener('input', (e) => { stopReplay(); const v = +e.target.value; S.replay = v >= maxRound(S.run) ? null : v; renderViz(); });
+  $('#replay-play').addEventListener('click', () => {
+    if (S.replayTimer) { stopReplay(); return; }
+    const R = maxRound(S.run); S.replay = 1; renderViz();
+    S.replayTimer = setInterval(() => { if (!S.replay || S.replay >= R) { S.replay = null; stopReplay(); renderViz(); return; } S.replay++; renderViz(); }, 1300);
+    renderReplay();
+  });
+  function setView(v) {
+    $('#workspace').dataset.view = v; localStorage.setItem('rasi-view', v);
+    document.querySelectorAll('#view-switch [data-view]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.view === v)));
+  }
+  document.querySelectorAll('#view-switch [data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+  setView(localStorage.getItem('rasi-view') || 'split');
+  $('#theme-toggle').addEventListener('click', () => {
+    const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t; localStorage.setItem('rasi-theme', t);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { if (!pop.hidden) closeHistory(); else if (!nodeCard.hidden) closeCard(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); openSetup(); }
   });
 
-  updateEstimate();
-  setViz(['graph', 'flow', 'matrix'].includes(savedViz) ? savedViz : 'graph');
-  renderAll();
-  loadProviders();
-  loadHistory();
+  /* Boot */
+  (async () => {
+    await Promise.all([loadProviders(), loadHistory()]);
+    S.loaded = true;
+    const running = S.runs.find((r) => r.status === 'running');
+    const last = localStorage.getItem('rasi-last');
+    const pick = running || S.runs.find((r) => r.id === last);
+    if (pick) openRun(pick.id); else renderAll();
+    updateEstimate();
+  })();
 })();

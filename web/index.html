@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <title>RASI Bengkulu</title>
   <script>try{const t=localStorage.getItem('rasi-theme');document.documentElement.dataset.theme=t==='dark'||t==='light'?t:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(_){document.documentElement.dataset.theme='light'}</script>
-  <link rel="stylesheet" href="/style.css?v=20261211-graph4">
+  <link rel="stylesheet" href="/style.css?v=20261211-viz6">
 </head>
 <body>
   <header class="topbar">
@@ -42,31 +42,37 @@
   </div>
 
   <main class="workspace" id="workspace" data-view="split">
-    <section class="pane graph-pane" aria-label="Graf relasi">
+    <section class="pane graph-pane" aria-label="Visualisasi">
       <div class="pane-head">
-        <div class="pane-title">
-          <h2>Graf relasi</h2>
-          <span class="pane-sub" id="graph-count">0 entitas, 0 relasi</span>
+        <div class="segmented small viz-switch" role="radiogroup" aria-label="Jenis visualisasi">
+          <button type="button" role="radio" data-viz="graph">Graf</button>
+          <button type="button" role="radio" data-viz="flow">Alur</button>
+          <button type="button" role="radio" data-viz="matrix">Matriks</button>
         </div>
-        <div class="pane-tools">
+        <span class="pane-sub" id="graph-count"></span>
+        <div class="pane-tools" id="graph-tools">
           <label class="toggle"><input type="checkbox" id="edge-labels" autocomplete="off"><span class="toggle-track"><span></span></span>Label relasi</label>
           <button type="button" class="icon-btn small" id="fit-graph" aria-label="Paskan graf ke layar" title="Paskan ke layar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
           <button type="button" class="icon-btn small" id="relayout-graph" aria-label="Susun ulang graf" title="Susun ulang"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
         </div>
       </div>
-      <div class="graph-stage" id="graph-stage">
-        <div class="graph-empty" id="graph-empty">
-          <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="16" cy="44" r="5"/><circle cx="30" cy="18" r="6"/><circle cx="50" cy="26" r="5"/><circle cx="42" cy="50" r="4"/><path d="M16 44 30 18l20 8-8 24-26-6Z"/></svg>
-          <strong>Graf masih kosong</strong>
-          <p>Entitas dan hubungan antaragen akan tergambar di sini selama simulasi berjalan.</p>
+      <div class="viz-area" id="viz-area" data-viz="graph">
+        <div class="graph-stage" id="graph-stage">
+          <div class="graph-empty" id="graph-empty">
+            <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="16" cy="44" r="5"/><circle cx="30" cy="18" r="6"/><circle cx="50" cy="26" r="5"/><circle cx="42" cy="50" r="4"/><path d="M16 44 30 18l20 8-8 24-26-6Z"/></svg>
+            <strong>Graf masih kosong</strong>
+            <p>Entitas dan hubungan antaragen akan tergambar di sini selama simulasi berjalan.</p>
+          </div>
+          <div class="legend" id="legend" hidden></div>
+          <div class="zoom" aria-label="Perbesaran graf">
+            <button type="button" id="zoom-out" aria-label="Perkecil">−</button>
+            <span id="zoom-value">100%</span>
+            <button type="button" id="zoom-in" aria-label="Perbesar">+</button>
+          </div>
         </div>
-        <div class="legend" id="legend" hidden></div>
+        <div class="flow-stage" id="flow-stage"></div>
+        <div class="matrix-stage" id="matrix-stage"></div>
         <aside class="node-card" id="node-card" hidden aria-live="polite"></aside>
-        <div class="zoom" aria-label="Perbesaran graf">
-          <button type="button" id="zoom-out" aria-label="Perkecil">−</button>
-          <span id="zoom-value">100%</span>
-          <button type="button" id="zoom-in" aria-label="Perbesar">+</button>
-        </div>
         <div class="replay" id="replay" hidden>
           <button type="button" class="replay-play" id="replay-button" aria-label="Putar ulang simulasi"><svg class="i-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z"/></svg><svg class="i-pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5h2v9H5zM9 3.5h2v9H9z"/></svg></button>
           <input type="range" id="replay-position" min="0" max="0" value="0" aria-label="Posisi putar ulang">
@@ -119,6 +125,6 @@
     </form>
   </dialog>
 
-  <script src="/app.js?v=20261211-graph4" defer></script>
+  <script src="/app.js?v=20261211-viz6" defer></script>
 </body>
 </html>

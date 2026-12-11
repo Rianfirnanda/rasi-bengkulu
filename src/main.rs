@@ -21,7 +21,13 @@ struct App { runs: Arc<Mutex<HashMap<String, Run>>>, controls: Arc<Mutex<HashMap
 fn persist(app: &App, run: &Run) -> std::io::Result<()> { std::fs::write(app.path.join(format!("{}.json", run.id)), serde_json::to_vec_pretty(run).unwrap_or_default()) }
 fn change(app: &App, id: &str, f: impl FnOnce(&mut Run)) { if let Ok(mut all) = app.runs.lock() { if let Some(r) = all.get_mut(id) { if r.status != "cancelled" { f(r); if persist(app, r).is_err() { r.error = Some("Gagal menyimpan perubahan ke disk. Periksa ruang dan izin penyimpanan.".into()); } } } } }
 fn err(status: StatusCode, msg: &str) -> (StatusCode, Json<Value>) { (status, Json(json!({"error":msg}))) }
-fn installed(name: &str) -> bool { std::process::Command::new(if cfg!(windows) { "where" } else { "which" }).arg(name).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) }
+// Child processes must not open a console window next to the desktop app.
+#[cfg(windows)] const NO_WINDOW: u32 = 0x0800_0000;
+fn installed(name: &str) -> bool {
+ let mut c = std::process::Command::new(if cfg!(windows) { "where" } else { "which" });
+ #[cfg(windows)] { use std::os::windows::process::CommandExt; c.creation_flags(NO_WINDOW); }
+ c.arg(name).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+}
 // Prefer the user's regular installation. Cindy's unmodified bundled binary is
 // a fallback only; authentication remains Claude Code's own default profile.
 fn claude_executable() -> Option<PathBuf> {
@@ -72,6 +78,7 @@ async fn call_ai(app:&App, provider:&str, prompt:&str)->Result<String,String> { 
  if provider=="claude" {
   let executable=claude_executable().ok_or("Claude Code belum ditemukan.")?;
   let mut auth=tokio::process::Command::new(&executable);
+  #[cfg(windows)] auth.creation_flags(NO_WINDOW);
   claude_subscription_env(&mut auth).args(["auth","status"]).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
   let status=auth.output().await.map_err(|_|"Status masuk Claude Code tidak dapat diperiksa.".to_string())?;
   let info:Value=serde_json::from_slice(&status.stdout).map_err(|_|"Status masuk Claude Code tidak dapat dibaca.".to_string())?;
@@ -79,6 +86,7 @@ async fn call_ai(app:&App, provider:&str, prompt:&str)->Result<String,String> { 
    return Err("Masuk ke Claude Code menggunakan akun Claude Anda terlebih dahulu. Mode ini memerlukan autentikasi langganan Claude, bukan API key.".into());
   }
   let mut cmd=tokio::process::Command::new(executable);
+  #[cfg(windows)] cmd.creation_flags(NO_WINDOW);
   claude_subscription_env(&mut cmd);
   cmd.args(["--print","--output-format","json","--tools","","--safe-mode","--strict-mcp-config","--disable-slash-commands","--no-session-persistence"])
    .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
@@ -92,7 +100,7 @@ async fn call_ai(app:&App, provider:&str, prompt:&str)->Result<String,String> { 
   }
   return v["result"].as_str().filter(|s|!s.trim().is_empty()).map(str::to_string).ok_or("Claude Code tidak mengembalikan teks.".into());
  }
- let mut cmd=tokio::process::Command::new("codex"); cmd.args(["exec","--json","--ephemeral","--skip-git-repo-check","--ignore-user-config","--sandbox","read-only","--disable","shell_tool","--disable","unified_exec","--disable","apps","--disable","browser_use","--disable","plugins","--disable","hooks","--disable","multi_agent_v2","-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+ let mut cmd=tokio::process::Command::new("codex"); #[cfg(windows)] cmd.creation_flags(NO_WINDOW); cmd.args(["exec","--json","--ephemeral","--skip-git-repo-check","--ignore-user-config","--sandbox","read-only","--disable","shell_tool","--disable","unified_exec","--disable","apps","--disable","browser_use","--disable","plugins","--disable","hooks","--disable","multi_agent_v2","-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
  let mut child=cmd.spawn().map_err(|_|"Codex tidak dapat dijalankan. Periksa instalasi dan login akun.".to_string())?; if let Some(mut stdin)=child.stdin.take() { stdin.write_all(prompt.as_bytes()).await.map_err(|_|"Gagal mengirim tugas ke Codex.".to_string())?; } let out=child.wait_with_output().await.map_err(|_|"Codex berhenti sebelum menghasilkan jawaban.".to_string())?; if !out.status.success() {return Err("Codex gagal. Periksa login, model, kuota, dan pengaturan sandbox Codex Anda.".into());} let text=String::from_utf8_lossy(&out.stdout); let mut last=None; for line in text.lines() { if let Ok(v)=serde_json::from_str::<Value>(line) { if v["type"]=="item.completed" && v["item"]["type"]=="agent_message" { if let Some(t)=v["item"]["text"].as_str() {last=Some(t.to_string());} } } } last.ok_or("Codex tidak mengembalikan jawaban teks.".into()) }
 // Select a prior response from a different agent. Rotating the target between
 // rounds makes the discussion a network instead of a fixed chain.

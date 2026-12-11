@@ -21,7 +21,7 @@
   const S = {
     providers: [], runs: [], runId: null, run: null, step: null,
     agent: null, round: 'all', replay: null, replayTimer: null,
-    selected: null, timer: null, seen: Infinity, loaded: false, expanded: new Set(), contextOpen: false
+    selected: null, timer: null, seen: Infinity, loaded: false, viz: 'graph', expanded: new Set(), contextOpen: false
   };
 
   // Typography is normalised only for display; saved simulations stay untouched.
@@ -102,12 +102,16 @@
     const head = svgEl('path', { d: 'M0 1 L9 5 L0 9 z' });
     head.style.fill = 'var(--edge-strong)';
     marker.append(head); defs.append(marker);
-    const vp = svgEl('g'), gL = svgEl('g'), gT = svgEl('g'), gN = svgEl('g');
+    const vp = svgEl('g'), gO = svgEl('g', { class: 'orbits' }), gL = svgEl('g'), gT = svgEl('g'), gN = svgEl('g');
     gT.style.display = 'none';
-    vp.append(gL, gT, gN); root.append(defs, vp); stage.prepend(root);
+    const orbits = [svgEl('circle', { r: 70 }), svgEl('circle', { r: 210 }), svgEl('circle', { r: 296 })];
+    gO.append(...orbits);
+    gO.style.display = 'none';
+    vp.append(gO, gL, gT, gN); root.append(defs, vp); stage.prepend(root);
+    let ringA = 210;
 
     const Q = { topik: 700, agen: 520, putaran: 280, pendapat: 100 };
-    const LK = { membahas: [175, .2], tahap: [115, .2], menyampaikan: [46, .7], menanggapi: [180, .025], pada: [140, .01] };
+    const LK = { membahas: [200, .05], tahap: [80, .1], menyampaikan: [58, .6], menanggapi: [180, .008], pada: [140, 0] };
     let nodes = [], links = [], byId = new Map();
     let view = { x: 0, y: 0, k: 1 }, W = stage.clientWidth || 1, H = stage.clientHeight || 1;
     let alpha = 0, alphaTarget = 0, raf = 0, userMoved = false, autoFit = false, fitRaf = 0;
@@ -120,19 +124,25 @@
         n.halo = svgEl('circle', { class: 'halo' });
         n.body = svgEl('circle', { class: 'body' });
         n.el.append(n.halo, n.body);
-        if (n.type === 'topik' || n.type === 'agen') { n.ini = svgEl('text', { class: 'initials' }); n.el.append(n.ini); }
+        if (n.type === 'topik' || n.type === 'agen') {
+          n.ini = svgEl('text', { class: 'initials' });
+          n.pill = svgEl('rect', { class: 'pill', rx: 9, height: 19 });
+          n.el.append(n.ini, n.pill);
+        }
         n.name = svgEl('text', { class: 'name' });
         n.el.append(n.name);
         gN.append(n.el);
-        if (n.isNew) setTimeout(() => n.el && n.el.classList.remove('is-new'), 700);
+        if (n.delay) n.el.style.animationDelay = n.body.style.animationDelay = `${n.delay}ms`;
+        if (n.isNew) setTimeout(() => n.el && n.el.classList.remove('is-new'), 900 + (n.delay || 0));
       }
-      n.el.setAttribute('class', `gnode t-${n.type} ${n.tone}${n.isNew ? ' is-new' : ''}`);
+      n.el.setAttribute('class', `gnode t-${n.type} ${n.tone}${n.isNew ? ' is-new' : ''}${n.data && n.data.latest ? ' is-latest' : ''}`);
       n.isNew = false;
       n.body.setAttribute('r', n.r);
       n.halo.setAttribute('r', n.r + 4);
-      if (n.ini) n.ini.textContent = n.type === 'topik' ? 'T' : initials(n.label);
-      n.name.textContent = n.label;
+      if (n.ini) n.ini.textContent = initials(n.label);
+      if (n.name.textContent !== n.label) { n.name.textContent = n.label; n.pw = 0; }
       if (n.type === 'pendapat') { n.name.setAttribute('x', n.r + 3); n.name.setAttribute('y', 3); }
+      else if (n.pill) { n.name.setAttribute('x', 0); n.name.setAttribute('y', n.r + 18.5); n.pill.setAttribute('y', n.r + 5); n.pw = 0; }
       else { n.name.setAttribute('x', 0); n.name.setAttribute('y', n.r + 14); }
     }
     function linkEl(l) {
@@ -155,7 +165,7 @@
           const a = d.anchor && (next.get(d.anchor) || byId.get(d.anchor));
           const h = hash(d.id), ang = (h % 360) * Math.PI / 180, rad = a ? 26 + (h % 23) : 0;
           const bx = d.seed ? d.seed.x : (a ? a.x : 0), by = d.seed ? d.seed.y : (a ? a.y : 0);
-          n = { id: d.id, x: bx + Math.cos(ang) * rad, y: by + Math.sin(ang) * rad, vx: 0, vy: 0, fx: null, fy: null, isNew: !opt.reset };
+          n = { id: d.id, x: bx + Math.cos(ang) * rad, y: by + Math.sin(ang) * rad, vx: 0, vy: 0, fx: null, fy: null, isNew: true, delay: opt.reset ? next.size * 28 : 0 };
           added++;
         }
         Object.assign(n, { type: d.type, label: d.label, tone: d.tone || '', r: d.r, data: d.data });
@@ -178,6 +188,9 @@
       gN.append(...nodes.filter((n) => n.type !== 'pendapat').map((n) => n.el));
       if (selectedId && !byId.has(selectedId)) select(null);
       if (pinned && !byId.has(pinned)) pinned = null;
+      ringA = Math.max(130, nodes.filter((n) => n.type === 'agen').length * 32);
+      orbits[1].setAttribute('r', ringA); orbits[2].setAttribute('r', ringA + 74);
+      gO.style.display = nodes.length ? '' : 'none';
       if (opt.reset) {
         userMoved = false; alpha = 1;
         for (let i = 0; i < 260; i++) tick();
@@ -189,7 +202,7 @@
     function clear() {
       nodes.forEach((n) => n.el && n.el.remove());
       links.forEach((l) => { l.el && l.el.remove(); l.lab && l.lab.remove(); });
-      nodes = []; links = []; byId = new Map();
+      nodes = []; links = []; byId = new Map(); gO.style.display = 'none';
       selectedId = hoverId = pinned = null; view = { x: 0, y: 0, k: 1 }; alpha = 0;
       draw();
     }
@@ -222,8 +235,13 @@
       }
       for (const n of nodes) {
         if (n.fx !== null) { n.x = n.fx; n.y = n.fy; n.vx = n.vy = 0; continue; }
-        const g = n.type === 'topik' ? .2 : .03;
-        n.vx -= n.x * g * a; n.vy -= n.y * g * a;
+        if (n.type === 'topik') { n.vx -= n.x * .2 * a; n.vy -= n.y * .2 * a; }
+        else {
+          const ring = n.type === 'agen' ? ringA : n.type === 'pendapat' ? ringA + 74 : 70;
+          const st = n.type === 'agen' ? .2 : n.type === 'putaran' ? .3 : .08;
+          const d = Math.hypot(n.x, n.y) || 1, f = (ring - d) / d * st * a;
+          n.vx += n.x * f; n.vy += n.y * f;
+        }
         n.vx *= .6; n.vy *= .6;
         n.x += n.vx; n.y += n.vy;
       }
@@ -232,7 +250,14 @@
 
     function draw() {
       vp.setAttribute('transform', `translate(${(W / 2 + view.x).toFixed(1)} ${(H / 2 + view.y).toFixed(1)}) scale(${view.k.toFixed(3)})`);
-      for (const n of nodes) n.el.setAttribute('transform', `translate(${n.x.toFixed(1)} ${n.y.toFixed(1)})`);
+      root.classList.toggle('is-zoomed', view.k > 1.15);
+      for (const n of nodes) {
+        n.el.setAttribute('transform', `translate(${n.x.toFixed(1)} ${n.y.toFixed(1)})`);
+        if (n.pill && !n.pw) {
+          const w = n.name.getComputedTextLength();
+          if (w) { n.pw = w; n.pill.setAttribute('x', (-w / 2 - 8).toFixed(1)); n.pill.setAttribute('width', (w + 16).toFixed(1)); }
+        }
+      }
       for (const l of links) {
         const { s, t } = l;
         const dx = t.x - s.x, dy = t.y - s.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
@@ -242,6 +267,10 @@
           const mx = (sx + ex) / 2 - uy * d * .14, my = (sy + ey) / 2 + ux * d * .14;
           l.el.setAttribute('d', `M${sx.toFixed(1)} ${sy.toFixed(1)}Q${mx.toFixed(1)} ${my.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`);
           lx = .25 * sx + .5 * mx + .25 * ex; ly = .25 * sy + .5 * my + .25 * ey;
+        } else if (l.kind === 'menyampaikan') {
+          const ex = t.x - ux * t.r, ey = t.y - uy * t.r, sx = s.x + ux * s.r, sy = s.y + uy * s.r;
+          l.el.setAttribute('d', `M${sx.toFixed(1)} ${sy.toFixed(1)}L${ex.toFixed(1)} ${ey.toFixed(1)}`);
+          lx = (sx + ex) / 2; ly = (sy + ey) / 2;
         } else {
           l.el.setAttribute('d', `M${s.x.toFixed(1)} ${s.y.toFixed(1)}L${t.x.toFixed(1)} ${t.y.toFixed(1)}`);
           lx = (s.x + t.x) / 2; ly = (s.y + t.y) / 2;
@@ -263,11 +292,11 @@
       if (!nodes.length) return;
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const n of nodes) {
-        const lw = n.type === 'pendapat' ? 30 : Math.min(90, n.label.length * 3.4 + 10);
+        const lw = n.type === 'pendapat' ? 24 : Math.min(100, n.label.length * 3.6 + 16);
         x0 = Math.min(x0, n.x - Math.max(n.r, lw)); x1 = Math.max(x1, n.x + Math.max(n.r, lw));
-        y0 = Math.min(y0, n.y - n.r - 6); y1 = Math.max(y1, n.y + n.r + 20);
+        y0 = Math.min(y0, n.y - n.r - 6); y1 = Math.max(y1, n.y + n.r + (n.pill ? 28 : 12));
       }
-      const padL = W > 640 ? 190 : 20, padR = 20, padT = 62, padB = W > 640 ? 30 : 150;
+      const padL = W > 640 ? 190 : 20, padR = 24, padT = 64, padB = W > 640 ? 24 : 150;
       const k = clamp(Math.min((W - padL - padR) / (x1 - x0), (H - padT - padB) / (y1 - y0)), .3, 1.5);
       const cx = padL + (W - padL - padR) / 2 - W / 2, cy = padT + (H - padT - padB) / 2 - H / 2;
       const target = { k, x: cx - (x0 + x1) / 2 * k, y: cy - (y0 + y1) / 2 * k };
@@ -314,6 +343,7 @@
         const g = !ignore(e) && e.target.closest && e.target.closest('.gnode');
         const id = g ? g.dataset.id : null;
         if (id !== hoverId) { hoverId = id; focus(); }
+        on.hover && on.hover(id ? byId.get(id) : null, e.clientX, e.clientY);
         return;
       }
       const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
@@ -329,6 +359,7 @@
     const endDrag = () => {
       if (!drag) return;
       const d = drag; drag = null;
+      on.hover && on.hover(null);
       stage.classList.remove('is-panning');
       if (d.node) {
         if (d.moved) { d.node.fx = d.node.fy = null; alphaTarget = 0; start(); }
@@ -337,7 +368,7 @@
     };
     stage.addEventListener('pointerup', endDrag);
     stage.addEventListener('pointercancel', endDrag);
-    stage.addEventListener('pointerleave', () => { if (!drag && hoverId) { hoverId = null; focus(); } });
+    stage.addEventListener('pointerleave', () => { on.hover && on.hover(null); if (!drag && hoverId) { hoverId = null; focus(); } });
     stage.addEventListener('wheel', (e) => {
       if (e.target.closest('.node-card, .legend') || !nodes.length) return;
       e.preventDefault();
@@ -349,6 +380,7 @@
     }, { passive: false });
     new ResizeObserver(() => {
       W = stage.clientWidth || 1; H = stage.clientHeight || 1;
+      if (W < 40 || H < 40) return;
       if (!userMoved && nodes.length) fit(false); else draw();
     }).observe(stage);
 
@@ -393,22 +425,25 @@
   function buildGraph(run, events) {
     const names = agentList(run, events), phases = phaseList(run, events);
     const N = [], L = [];
-    N.push({ id: 't', type: 'topik', label: short(run.title || 'Simulasi', 34), r: 19, seed: { x: 0, y: 0 } });
+    N.push({ id: 't', type: 'topik', label: short(run.title || 'Simulasi', 34), r: 22, seed: { x: 0, y: 0 } });
+    const counts = new Map(names.map((n) => [n, events.filter((e) => e.agent === n).length]));
+    const ring = Math.max(130, names.length * 32);
     names.forEach((name, i) => {
       const ang = -Math.PI / 2 + i * 2 * Math.PI / Math.max(1, names.length);
-      N.push({ id: `a:${name}`, type: 'agen', label: name, tone: tone(name), r: 14, seed: { x: Math.cos(ang) * 200, y: Math.sin(ang) * 170 } });
+      N.push({ id: `a:${name}`, type: 'agen', label: name, tone: tone(name), r: 14 + Math.min(9, counts.get(name) * 1.6), seed: { x: Math.cos(ang) * ring, y: Math.sin(ang) * ring } });
       L.push({ id: `m:${name}`, source: 't', target: `a:${name}`, kind: 'membahas', label: 'membahas' });
     });
     phases.forEach((p, i) => {
       const ang = Math.PI / 4 + i * 2 * Math.PI / Math.max(1, phases.length);
-      N.push({ id: `r:${p}`, type: 'putaran', label: p, r: 8, seed: { x: Math.cos(ang) * 80, y: Math.sin(ang) * 80 } });
+      N.push({ id: `r:${p}`, type: 'putaran', label: p, r: 8, seed: { x: Math.cos(ang) * 78, y: Math.sin(ang) * 78 } });
       L.push({ id: `p:${p}`, source: 't', target: `r:${p}`, kind: 'tahap', label: 'tahap' });
     });
     events.forEach((e, i) => {
       if (!e.agent || (S.round !== 'all' && e.phase !== S.round)) return;
       const id = `e:${i}`;
-      N.push({ id, type: 'pendapat', label: `#${i + 1}`, tone: tone(e.agent), r: 7, anchor: `a:${e.agent}`, data: { index: i } });
-      L.push({ id: `s:${i}`, source: `a:${e.agent}`, target: id, kind: 'menyampaikan', label: 'menyampaikan' });
+      const latest = run.status === 'running' && S.replay === null && i === events.length - 1;
+      N.push({ id, type: 'pendapat', label: `#${i + 1}`, tone: tone(e.agent), r: 7, anchor: `a:${e.agent}`, data: { index: i, latest } });
+      L.push({ id: `s:${i}`, source: `a:${e.agent}`, target: id, kind: 'menyampaikan', label: 'menyampaikan', tone: tone(e.agent) });
       if (e.phase) L.push({ id: `o:${i}`, source: id, target: `r:${e.phase}`, kind: 'pada', label: 'pada' });
       if (e.responds_to) L.push({ id: `q:${i}`, source: id, target: `a:${e.responds_to}`, kind: 'menanggapi', label: 'menanggapi', tone: tone(e.agent) });
     });
@@ -574,7 +609,12 @@
 
   function viewWelcome() {
     const v = el('div', 'welcome');
-    v.append(el('p', 'eyebrow', 'RASI Bengkulu'), el('h1', '', 'Uji kebijakan sebelum diterapkan.'),
+    const art = svgEl('svg', { class: 'welcome-art', viewBox: '0 0 320 120', 'aria-hidden': 'true' });
+    const pts = [[160, 60, 16, 'topic'], [62, 30, 10, 0], [258, 28, 10, 3], [40, 92, 9, 1], [280, 94, 9, 4], [110, 104, 8, 2], [214, 106, 8, 5]];
+    pts.slice(1).forEach(([x, y]) => art.append(svgEl('line', { x1: 160, y1: 60, x2: x, y2: y, class: 'wa-line' })));
+    art.append(svgEl('path', { d: 'M62 30 Q160 -6 258 28', class: 'wa-arc tone-0' }), svgEl('path', { d: 'M40 92 Q160 140 280 94', class: 'wa-arc tone-1' }));
+    pts.forEach(([x, y, r, t], i) => { const c = svgEl('circle', { cx: x, cy: y, r, class: `wa-node ${t === 'topic' ? 'is-topic' : `tone-${t}`}` }); c.style.animationDelay = `${i * 90}ms`; art.append(c); });
+    v.append(art, el('p', 'eyebrow', 'RASI Bengkulu'), el('h1', '', 'Uji kebijakan sebelum diterapkan.'),
       el('p', '', 'Tulis persoalan, lalu biarkan beberapa agen AI dengan sudut pandang berbeda membahasnya. Hasilnya berupa graf hubungan, linimasa diskusi, dan laporan.'));
     const ol = el('ol', 'welcome-steps');
     for (const [t, d] of [['Tulis persoalan', 'Judul, pertanyaan utama, dan latar belakang situasinya.'], ['Pilih sumber AI', 'Claude, ChatGPT, atau DeepSeek yang sudah terpasang di komputer ini.'], ['Amati diskusi', 'Graf tumbuh setiap kali agen berpendapat atau menanggapi.'], ['Baca laporan', 'Ringkasan temuan, titik sepakat, dan hal yang perlu diperiksa.']]) {
@@ -658,9 +698,10 @@
 
     const metrics = el('div', 'metrics');
     for (const [k, val] of [['Agen aktif', new Set(events.map((e) => e.agent)).size], ['Putaran', new Set(events.map((e) => e.phase).filter(Boolean)).size], ['Pendapat', events.length], ['Saling tanggap', events.filter((e) => e.responds_to).length]]) {
-      const m = el('div', 'metric'); m.append(el('strong', '', String(val)), el('span', '', k)); metrics.append(m);
+      const m = el('div', `metric tone-${[0, 3, 1, 4][metrics.childElementCount]}`); m.append(el('strong', '', String(val)), el('span', '', k)); metrics.append(m);
     }
     v.append(metrics);
+    if (events.length) v.append(shareCard(run, events));
 
     const phases = phaseList(run, events).filter((p) => events.some((e) => e.phase === p));
     const filters = el('div', 'filters');
@@ -772,7 +813,8 @@
       Graph.clear();
       $('#graph-empty').hidden = false; $('#legend').hidden = true; $('#replay').hidden = true;
       renderNodeCard(null);
-      $('#graph-count').textContent = '0 entitas, 0 relasi';
+      $('#graph-count').textContent = '';
+      $('#flow-stage').replaceChildren(); $('#matrix-stage').replaceChildren();
       renderWork();
       return;
     }
@@ -782,14 +824,218 @@
     Graph.setData(g.N, g.L, { reset: !!opts.reset });
     Graph.pin(S.agent ? `a:${S.agent}` : null);
     $('#graph-empty').hidden = true;
-    const size = Graph.size;
-    $('#graph-count').textContent = `${size.nodes} entitas, ${size.links} relasi`;
     renderLegend(g.names);
     renderReplay();
+    renderViz();
     renderWork(!opts.reset && opts.keepScroll !== false);
     const sel = Graph.selected;
     if (sel) Graph.select(sel); else renderNodeCard(null);
     S.seen = events.length;
+  }
+
+
+  /* ------------------------------------------------------------------ */
+  /* Flow and matrix visualisations                                      */
+  /* ------------------------------------------------------------------ */
+  function vizEmpty(title, text) {
+    const box = el('div', 'graph-empty viz-empty');
+    box.append(el('strong', '', title), el('p', '', text));
+    return box;
+  }
+  function shareCard(run, events) {
+    const card = el('section', 'card card-pad share');
+    card.append(el('h3', '', 'Porsi bicara'));
+    const names = agentList(run, events).filter((n) => events.some((e) => e.agent === n));
+    const bar = el('div', 'share-bar');
+    const legend = el('div', 'share-legend');
+    for (const name of names) {
+      const c = events.filter((e) => e.agent === name).length, pct = c / events.length * 100;
+      const seg = el('span', tone(name)); seg.style.width = `${pct}%`; seg.title = `${name}: ${c} pendapat`;
+      bar.append(seg);
+      const item = button(`share-item ${tone(name)}${S.agent === name ? ' is-active' : ''}`, null, () => setAgent(S.agent === name ? null : name));
+      item.append(el('span', 'legend-swatch'), el('span', '', name), el('b', '', `${Math.round(pct)}%`));
+      legend.append(item);
+    }
+    card.append(bar, legend);
+    return card;
+  }
+
+  function renderFlow() {
+    const box = $('#flow-stage');
+    box.replaceChildren();
+    const run = S.run;
+    if (!run) return;
+    const all = visibleEvents();
+    const events = all.map((e, i) => [e, i]).filter(([e]) => e.agent && (S.round === 'all' || e.phase === S.round));
+    if (!events.length) { box.append(vizEmpty('Alur masih kosong', 'Urutan bicara antaragen akan tergambar setelah agen mulai berpendapat.')); return; }
+    const names = agentList(run, all);
+    const left = 196, right = 40, top = 92;
+    const rowH = clamp(((box.clientHeight || 500) - top - 80) / Math.max(1, names.length), 54, 84);
+    const avail = Math.max(320, box.clientWidth || 600);
+    const step = Math.max(40, (avail - left - right) / events.length);
+    const width = left + step * events.length + right, height = top + rowH * names.length + 70;
+    const X = (k) => left + step * (k + .5), Y = (name) => top + rowH * (names.indexOf(name) + .5);
+    const svg = svgEl('svg', { class: 'flow-svg', width, height, viewBox: `0 0 ${width} ${height}` });
+    const defs = svgEl('defs');
+    const mk = svgEl('marker', { id: 'farrow', viewBox: '0 0 10 10', refX: '9', refY: '5', markerWidth: '7', markerHeight: '7', markerUnits: 'userSpaceOnUse', orient: 'auto' });
+    const mp = svgEl('path', { d: 'M0 1 L9 5 L0 9 z' }); mp.style.fill = 'var(--edge-strong)'; mk.append(mp); defs.append(mk); svg.append(defs);
+    // round bands
+    let k0 = 0;
+    events.forEach(([e], k) => {
+      const last = k === events.length - 1 || events[k + 1][0].phase !== e.phase;
+      if (!last) return;
+      const band = svgEl('rect', { class: `flow-band${(names.length && k0 % 2) ? '' : ''}`, x: left + step * k0 + 2, y: top - 40, width: step * (k - k0 + 1) - 4, height: rowH * names.length + 48, rx: 12 });
+      const label = svgEl('text', { class: 'flow-band-label', x: left + step * k0 + 14, y: top - 18 });
+      label.textContent = clean(e.phase || 'Diskusi');
+      svg.append(band, label);
+      k0 = k + 1;
+    });
+    // lanes
+    names.forEach((name) => {
+      const y = Y(name);
+      const g = svgEl('g', { class: `flow-lane ${tone(name)}${S.agent && S.agent !== name ? ' is-dim' : ''}` });
+      g.append(svgEl('line', { x1: left - 6, x2: width - right / 2, y1: y, y2: y }));
+      g.append(svgEl('circle', { class: 'flow-ava', cx: 30, cy: y, r: 13 }));
+      const ini = svgEl('text', { class: 'flow-ini', x: 30, y }); ini.textContent = initials(name);
+      const nm = svgEl('text', { class: 'flow-name', x: 52, y: y - 3 }); nm.textContent = short(name, 20);
+      const ct = svgEl('text', { class: 'flow-sub', x: 52, y: y + 12 }); ct.textContent = `${all.filter((e) => e.agent === name).length} pendapat`;
+      g.append(ini, nm, ct);
+      g.addEventListener('click', () => setAgent(S.agent === name ? null : name));
+      svg.append(g);
+    });
+    // speaking order
+    svg.append(svgEl('polyline', { class: 'flow-order', points: events.map(([e], k) => `${X(k).toFixed(1)},${Y(e.agent).toFixed(1)}`).join(' ') }));
+    // replies
+    events.forEach(([e], k) => {
+      if (!e.responds_to || !names.includes(e.responds_to)) return;
+      let j = -1;
+      for (let m = k - 1; m >= 0; m--) if (events[m][0].agent === e.responds_to) { j = m; break; }
+      const x1 = j >= 0 ? X(j) : X(k) - step * .7, y1 = Y(e.responds_to), x2 = X(k), y2 = Y(e.agent);
+      const dy = y2 - y1, sign = dy >= 0 ? 1 : -1;
+      const ex = x2, ey = y2 - sign * 10;
+      const path = svgEl('path', { class: `flow-reply ${tone(e.agent)}${S.agent && S.agent !== e.agent && S.agent !== e.responds_to ? ' is-dim' : ''}`, d: `M${x1} ${y1 + sign * 9}C${x1} ${(y1 + ey) / 2} ${ex} ${(y1 + ey) / 2} ${ex} ${ey}`, 'marker-end': 'url(#farrow)' });
+      svg.append(path);
+    });
+    // dots
+    const sel = Graph.selected && Graph.selected.startsWith('e:') ? Number(Graph.selected.slice(2)) : null;
+    events.forEach(([e, i], k) => {
+      const g = svgEl('g', { class: `flow-dot ${tone(e.agent)}${sel === i ? ' is-selected' : ''}${S.agent && S.agent !== e.agent ? ' is-dim' : ''}`, transform: `translate(${X(k).toFixed(1)} ${Y(e.agent).toFixed(1)})`, tabindex: '0', role: 'button', 'aria-label': clean(`Pendapat ${i + 1} dari ${e.agent}`) });
+      g.append(svgEl('circle', { class: 'ring', r: 15 }), svgEl('circle', { class: 'dot', r: 10 }));
+      const t = svgEl('text', { class: 'flow-num' }); t.textContent = String(i + 1); g.append(t);
+      const title = svgEl('title'); title.textContent = clean(`${e.agent}, ${e.phase || ''}${e.responds_to ? `, menanggapi ${e.responds_to}` : ''}`); g.append(title);
+      const pick = () => Graph.select(sel === i ? null : `e:${i}`, true);
+      g.addEventListener('click', pick);
+      g.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(); } });
+      svg.append(g);
+    });
+    const note = svgEl('text', { class: 'flow-note', x: left, y: height - 22 });
+    note.textContent = 'Garis abu-abu: urutan bicara. Lengkung berwarna: tanggapan langsung ke agen lain.';
+    svg.append(note);
+    box.append(svg);
+  }
+
+  function renderMatrix() {
+    const box = $('#matrix-stage');
+    box.replaceChildren();
+    const run = S.run;
+    if (!run) return;
+    const all = visibleEvents();
+    const events = all.filter((e) => e.agent && (S.round === 'all' || e.phase === S.round));
+    if (!events.length) { box.append(vizEmpty('Matriks masih kosong', 'Statistik interaksi akan muncul setelah agen mulai berpendapat.')); return; }
+    const names = agentList(run, all);
+    const wrap = el('div', 'matrix-wrap');
+    const nameCell = (tag, name) => {
+      const c = el(tag, 'mx-name');
+      const b = button(`mx-agent${S.agent === name ? ' is-active' : ''}`, null, () => setAgent(S.agent === name ? null : name));
+      b.append(avatar(name, 'sm'), el('span', '', name));
+      c.append(b); return c;
+    };
+
+    // Reply matrix
+    const c1 = el('section', 'viz-card');
+    c1.append(el('h3', '', 'Siapa menanggapi siapa'), el('p', '', 'Baris menanggapi kolom. Warna makin pekat berarti makin sering.'));
+    const replies = events.filter((e) => e.responds_to);
+    if (!replies.length) c1.append(el('div', 'viz-inline-empty', 'Belum ada tanggapan langsung antaragen pada simulasi ini. Tanggapan biasanya muncul mulai putaran kedua.'));
+    else {
+      const max = Math.max(1, ...names.flatMap((a) => names.map((b) => replies.filter((e) => e.agent === a && e.responds_to === b).length)));
+      const table = el('table', 'matrix');
+      const head = el('tr'); head.append(el('th'));
+      names.forEach((n) => { const th = el('th', 'mx-col'); th.title = n; th.append(avatar(n, 'sm')); head.append(th); });
+      head.append(el('th', 'mx-total', 'Total'));
+      const thead = el('thead'); thead.append(head); table.append(thead);
+      const tbody = el('tbody');
+      for (const a of names) {
+        const tr = el('tr'); tr.append(nameCell('th', a));
+        let total = 0;
+        for (const b of names) {
+          const c = replies.filter((e) => e.agent === a && e.responds_to === b).length; total += c;
+          const td = el('td', `mx-cell ${tone(a)}${a === b ? ' is-diag' : ''}${c ? '' : ' is-zero'}`, c ? String(c) : '');
+          if (c) td.style.setProperty('--mx', `${Math.round(18 + c / max * 70)}%`);
+          td.title = `${a} menanggapi ${b}: ${c} kali`;
+          tr.append(td);
+        }
+        tr.append(el('td', 'mx-total', String(total)));
+        tbody.append(tr);
+      }
+      table.append(tbody);
+      const scroller = el('div', 'mx-scroll'); scroller.append(table);
+      c1.append(scroller);
+    }
+
+    // Activity per round
+    const phases = phaseList(run, all).filter((p) => all.some((e) => e.phase === p) && (S.round === 'all' || p === S.round));
+    const c2 = el('section', 'viz-card');
+    c2.append(el('h3', '', 'Keaktifan per putaran'), el('p', '', 'Ukuran lingkaran menunjukkan jumlah pendapat agen pada putaran tersebut.'));
+    const maxA = Math.max(1, ...names.flatMap((a) => phases.map((p) => events.filter((e) => e.agent === a && e.phase === p).length)));
+    const t2 = el('table', 'activity');
+    const h2 = el('tr'); h2.append(el('th'));
+    phases.forEach((p) => h2.append(el('th', 'act-col', p.replace('Putaran ', 'P'))));
+    h2.append(el('th', 'act-col', 'Total'));
+    const th2 = el('thead'); th2.append(h2); t2.append(th2);
+    const tb2 = el('tbody');
+    const maxT = Math.max(1, ...names.map((a) => events.filter((e) => e.agent === a).length));
+    for (const a of names) {
+      const tr = el('tr'); tr.append(nameCell('th', a));
+      for (const p of phases) {
+        const c = events.filter((e) => e.agent === a && e.phase === p).length;
+        const td = el('td', `act-cell ${tone(a)}`);
+        if (c) { const b = el('span', 'bubble', String(c)); const size = 18 + c / maxA * 14; b.style.width = b.style.height = `${size}px`; td.append(b); }
+        else td.append(el('span', 'bubble is-zero'));
+        td.title = `${a}, ${p}: ${c} pendapat`;
+        tr.append(td);
+      }
+      const total = events.filter((e) => e.agent === a).length;
+      const tt = el('td', `act-total ${tone(a)}`);
+      const bar = el('span', 'act-bar'); const fill = el('span'); fill.style.width = `${total / maxT * 100}%`; bar.append(fill);
+      tt.append(bar, el('b', '', String(total)));
+      tr.append(tt); tb2.append(tr);
+    }
+    t2.append(tb2);
+    const sc2 = el('div', 'mx-scroll'); sc2.append(t2);
+    c2.append(sc2);
+    wrap.append(c1, c2);
+    box.append(wrap);
+  }
+
+  function vizCaption() {
+    const ev = visibleEvents().filter((e) => e.agent && (S.round === 'all' || e.phase === S.round));
+    const size = Graph.size;
+    $('#graph-count').textContent = !S.run ? '' : S.viz === 'graph' ? `${size.nodes} entitas, ${size.links} relasi`
+      : S.viz === 'flow' ? `${ev.length} pendapat dalam urutan bicara` : `${ev.filter((e) => e.responds_to).length} tanggapan langsung`;
+  }
+  function renderViz() {
+    vizCaption();
+    if (S.viz === 'flow') renderFlow();
+    else if (S.viz === 'matrix') renderMatrix();
+  }
+  function setViz(v) {
+    S.viz = v;
+    $('#viz-area').dataset.viz = v;
+    document.querySelectorAll('.viz-switch button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.viz === v)));
+    $('#graph-tools').hidden = v !== 'graph';
+    vizCaption();
+    try { localStorage.setItem('rasi-viz', v); } catch (_) { /* optional */ }
+    renderViz();
   }
 
   function goStep(id) { S.step = id; renderStepper(); renderWork(false); workBody.scrollTop = 0; }
@@ -797,11 +1043,29 @@
 
   Graph.on.select = (node, fromUser) => {
     renderNodeCard(node);
+    if (S.viz === 'flow' && S.run) renderFlow();
     workBody.querySelectorAll('.post.is-selected').forEach((p) => p.classList.remove('is-selected'));
     if (node && node.type === 'pendapat') {
       const p = workBody.querySelector(`.post[data-index="${node.data.index}"]`);
       if (p) { p.classList.add('is-selected'); if (fromUser) p.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
     }
+  };
+  const tip = el('div', 'graph-tip'); tip.hidden = true; $('#graph-stage').append(tip);
+  Graph.on.hover = (node, x, y) => {
+    if (!node || !S.run) { tip.hidden = true; return; }
+    const events = visibleEvents();
+    let kind = '', title = node.label, sub = '';
+    if (node.type === 'agen') { const st = agentStats(node.label, events); kind = 'Agen'; sub = `${st.count} pendapat, ${st.received} kali ditanggapi`; }
+    else if (node.type === 'topik') { kind = 'Topik'; title = S.run.title; sub = `${events.length} pendapat dari ${S.run.agents} agen`; }
+    else if (node.type === 'putaran') { kind = 'Putaran'; sub = `${events.filter((e) => e.phase === node.label).length} pendapat`; }
+    else { const e = allEvents()[node.data.index]; kind = `Pendapat ${node.label}`; title = e ? e.agent : ''; sub = e ? (e.responds_to ? `Menanggapi ${e.responds_to}` : 'Pendapat awal') : ''; }
+    tip.className = `graph-tip ${node.tone || ''}`;
+    tip.replaceChildren(el('small', '', kind), el('strong', '', short(title, 48)), el('span', '', sub));
+    const r = $('#graph-stage').getBoundingClientRect();
+    tip.hidden = false;
+    const w = tip.offsetWidth;
+    tip.style.left = `${clamp(x - r.left + 14, 8, r.width - w - 8)}px`;
+    tip.style.top = `${clamp(y - r.top + 16, 8, r.height - 70)}px`;
   };
   Graph.on.zoom = (k) => { $('#zoom-value').textContent = `${Math.round(k * 100)}%`; };
 
@@ -890,6 +1154,12 @@
   try { savedView = localStorage.getItem('rasi-view') || 'split'; } catch (_) { /* optional */ }
   setView(['graph', 'split', 'work'].includes(savedView) ? savedView : 'split');
 
+  document.querySelectorAll('.viz-switch button').forEach((b) => b.addEventListener('click', () => setViz(b.dataset.viz)));
+  let savedViz = 'graph';
+  try { savedViz = localStorage.getItem('rasi-viz') || 'graph'; } catch (_) { /* optional */ }
+  let flowTimer = 0;
+  new ResizeObserver(() => { if (S.viz === 'flow') { clearTimeout(flowTimer); flowTimer = setTimeout(renderFlow, 120); } }).observe($('#viz-area'));
+
   /* History popover */
   const pop = $('#history-pop'), switcher = $('#run-switch');
   function closeHistory() { pop.hidden = true; switcher.setAttribute('aria-expanded', 'false'); }
@@ -977,6 +1247,7 @@
   });
 
   updateEstimate();
+  setViz(['graph', 'flow', 'matrix'].includes(savedViz) ? savedViz : 'graph');
   renderAll();
   loadProviders();
   loadHistory();

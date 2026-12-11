@@ -1,0 +1,10 @@
+target/
+*.db
+*.db-shm
+*.db-wal
+.env
+data/
+node_modules/
+/RASI Bengkulu.exe
+*.WebView2/
+dist/

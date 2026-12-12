@@ -34,7 +34,7 @@ Panel visual memiliki empat tampilan: **Pengetahuan** (graf entitas), **Jaringan
 
 Laporan dapat disalin, dicetak, atau diekspor sebagai Markdown dengan daftar sumber, CSV unggahan, CSV agen, dan JSON lengkap. Setiap laporan disertai kartu metode dan keterbatasan.
 
-Untuk menghemat kuota, satu permintaan AI melayani hingga lima agen sekaligus. Perkiraan jumlah permintaan tampil sebelum simulasi dimulai. Isi bahan dikirim ke penyedia AI yang dipilih; pastikan Anda berhak membagikannya. Riwayat tersimpan sebagai JSON biasa di folder `data/runs`. Satu simulasi dapat berjalan pada satu waktu. Simulasi dari versi lama tetap bisa dibuka.
+Untuk menghemat kuota, satu permintaan AI melayani hingga lima agen sekaligus. Perkiraan jumlah permintaan tampil sebelum simulasi dimulai. Isi bahan dikirim ke penyedia AI yang dipilih; pastikan Anda berhak membagikannya. Riwayat tersimpan sebagai JSON biasa di folder `data/runs`. Untuk menghapus satu simulasi atau proyeksi, arahkan kursor ke daftar **Terbaru** lalu klik ikon tong sampah, atau pakai tombol hapus di bilah atas simulasi yang sedang dibuka. Untuk menghapus semuanya sekaligus, buka **Pengaturan**, bagian **Riwayat dan data**. Satu simulasi dapat berjalan pada satu waktu. Simulasi dari versi lama tetap bisa dibuka.
 
 ## Proyeksi data dengan TimesFM
 
@@ -69,6 +69,10 @@ Untuk menggunakan profil Claude Code tertentu, simpan alamat direktori profil se
 Claude Code menggunakan jatah dan batas akun Anda. Akses dapat ditolak karena kebijakan organisasi, status akun, atau batas pemakaian; keberhasilan login saja tidak menjamin simulasi dapat dijalankan. Jika muncul `oauth_not_allowed_for_organization`, periksa kebijakan organisasi dengan admin atau hubungi dukungan Anthropic.
 
 Anthropic memiliki ketentuan khusus tentang penggunaan Claude Code dalam produk dan kredensial langganan. Penggunaan simulasi otomatis perlu dipastikan sesuai ketentuan yang berlaku; lihat [ketentuan Claude Code](https://code.claude.com/docs/en/legal-and-compliance).
+
+## Tentang
+
+RASI Bengkulu dikembangkan oleh **Rian Firnanda Irsyadani**. Profil dan karya lainnya ada di [rianfirnanda.vercel.app](https://rianfirnanda.vercel.app). Halaman **Tentang** di dalam aplikasi memuat profil pengembang dan versi aplikasi.
 
 ## Keterbatasan
 

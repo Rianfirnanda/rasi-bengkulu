@@ -463,7 +463,7 @@ fn public(run: &Run) -> Value {
 }
 async fn providers() -> Json<Value> {
  let codex = installed("codex"); let claude = claude_executable().is_some(); let c = load_custom(); let custom = custom_ready(&c);
- Json(json!({"providers":[
+ Json(json!({"version": env!("CARGO_PKG_VERSION"), "providers":[
   {"id":"claude","label":"Claude Pro / Max","available":claude,"detail":if claude {"Memakai langganan Claude lewat Claude Code yang sudah masuk di komputer ini."} else {"Pasang Claude Code resmi lalu masuk dengan akun Claude Anda."}},
   {"id":"codex","label":"ChatGPT Plus / Pro","available":codex,"detail":if codex {"Memakai langganan ChatGPT lewat Codex CLI yang sudah masuk di komputer ini."} else {"Pasang Codex CLI resmi lalu masuk dengan akun ChatGPT."}},
   {"id":"custom","label":if custom { format!("API kustom ({})", c.model) } else { "API kustom".to_string() },"available":custom,"detail":if custom { format!("{} memakai model {}.", c.base_url, c.model) } else { "DeepSeek, OpenRouter, Groq, OpenAI, Ollama, atau layanan lain yang kompatibel dengan OpenAI.".to_string() }}

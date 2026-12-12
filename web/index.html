@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RASI Bengkulu</title>
   <link rel="icon" href="/logo.svg">
-  <link rel="stylesheet" href="/style.css?v=g2">
+  <link rel="stylesheet" href="/style.css?v=g3">
   <script>
     try {
       const pref = localStorage.getItem('rasi-theme') || 'auto';
@@ -31,6 +31,7 @@
       <button type="button" data-page="forecast"><svg viewBox="0 0 24 24"><path d="M4 19h16M5 15l4-4 3 3 6-7M15 7h3v3"/></svg><span>Proyeksi data</span></button>
       <button type="button" data-page="settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1M15 5v4M9 10v4M17 15v4"/></svg><span>Pengaturan</span></button>
       <button type="button" data-page="help"><svg viewBox="0 0 24 24"><path d="M5 4.5h5.5A2.5 2.5 0 0 1 13 7v13a2 2 0 0 0-2-2H5zM19 4.5h-3.5A2.5 2.5 0 0 0 13 7v13a2 2 0 0 1 2-2h4z"/></svg><span>Panduan</span></button>
+      <button type="button" data-page="about"><svg viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.5v.01"/></svg><span>Tentang</span></button>
     </nav>
     <div class="side-section">
       <div class="side-caption">Terbaru</div>
@@ -57,6 +58,7 @@
           <span id="run-badge" class="badge" hidden></span>
           <span id="run-meta" class="toolbar-meta"></span>
         </div>
+        <button id="run-delete" class="icon-btn toolbar-del" type="button" title="Hapus simulasi ini" aria-label="Hapus simulasi ini" hidden><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
         <div class="segmented" id="view-switch" role="radiogroup" aria-label="Tata letak">
           <button type="button" role="radio" data-view="graph" aria-checked="false">Visual</button>
           <button type="button" role="radio" data-view="split" aria-checked="true">Dua panel</button>
@@ -144,11 +146,18 @@
           <div id="settings-result" class="settings-result" hidden></div>
         </form>
 
+        <div class="group-caption">Riwayat dan data</div>
+        <div class="group glass" id="history-card"></div>
+        <p class="group-note">Riwayat tersimpan sebagai file di folder data aplikasi pada komputer ini. Simulasi yang sedang berjalan tidak ikut terhapus.</p>
+
         <div class="group-caption">Mesin proyeksi TimesFM</div>
         <div class="group glass" id="engine-card"></div>
         <p class="group-note">TimesFM adalah model fondasi deret waktu dari Google Research. RASI memasangnya di lingkungan Python terpisah dalam folder aplikasi Anda. Tanpa TimesFM, proyeksi tetap bisa dibuat dengan metode statistik Holt-Winters.</p>
       </div>
     </section>
+
+    <!-- Tentang -->
+    <section class="page page-scroll" id="page-about" data-page="about" hidden></section>
 
     <!-- Panduan -->
     <section class="page page-scroll" id="page-help" data-page="help" hidden>
@@ -185,6 +194,19 @@
       </div>
     </section>
   </main>
+
+  <dialog id="confirm-dialog" class="sheet sheet-confirm" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <div class="confirm-body">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-text"></p>
+      </div>
+      <div class="confirm-actions">
+        <button class="btn btn-secondary" value="cancel" type="submit">Batal</button>
+        <button class="btn btn-solid-danger" value="ok" type="submit" id="confirm-ok">Hapus</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="setup-dialog" class="sheet sheet-wide">
     <form id="simulation-form" method="dialog" novalidate>
@@ -251,7 +273,7 @@
   </dialog>
 
   <div id="toast" class="toast" role="status" hidden></div>
-  <script src="/app.js?v=g2"></script>
-  <script src="/forecast.js?v=g2"></script>
+  <script src="/app.js?v=g3"></script>
+  <script src="/forecast.js?v=g3"></script>
 </body>
 </html>

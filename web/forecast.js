@@ -245,8 +245,8 @@
     t.append(th, tb); wrap.append(t); sec.append(wrap); return sec;
   }
   async function remove(f) {
-    if (!confirm(`Hapus proyeksi "${clean(f.title)}"?`)) return;
-    try { await api(`/api/forecasts/${f.id}`, { method: 'DELETE' }); if (F.cur && F.cur.id === f.id) { F.cur = null; F.mode = 'list'; } await load(); if (R.page() === 'forecast') render(); R.renderHome(); toast('Proyeksi dihapus.'); }
+    if (!(await R.askConfirm({ title: 'Hapus proyeksi ini?', text: `"${clean(f.title)}" beserta grafik, tabel, dan penjelasannya akan dihapus permanen.` }))) return;
+    try { await api(`/api/forecasts/${f.id}`, { method: 'DELETE' }); if (F.cur && F.cur.id === f.id) { F.cur = null; F.mode = 'list'; } await load(); if (R.page() === 'forecast') render(); R.renderHome(); toast('Proyeksi dihapus.', 'ok'); }
     catch (e) { toast(e.message, 'bad'); }
   }
 
@@ -638,6 +638,7 @@
   /* Public */
   R.forecast = {
     load,
+    remove,
     current: () => (F.mode === 'view' && F.cur ? F.cur.id : null),
     table: () => table(false),
     engineCard,

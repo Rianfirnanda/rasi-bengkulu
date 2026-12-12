@@ -1249,6 +1249,7 @@
     const b = $('#run-badge'); b.hidden = !run;
     if (run) { b.className = `badge s-${run.status}`; b.textContent = run.status === 'running' ? `${STATUS.running} ${run.progress || 0}%` : STATUS[run.status] || run.status; }
     $('#run-meta').textContent = run ? `${PROVIDER_NAME[run.provider] || run.provider}, ${formatDate(run.created_at)}` : '';
+    $('#run-delete').hidden = !run || run.status === 'running';
     const ns = $('#nav-sim-state'); ns.textContent = run && run.status === 'running' ? `${run.progress || 0}%` : ''; ns.hidden = !ns.textContent;
     document.title = run ? `${clean(run.title)}, RASI Bengkulu` : 'RASI Bengkulu';
   }
@@ -1267,7 +1268,7 @@
     if (S.page === 'home' && S.loaded && !typing) renderHome();
   }
   async function loadProviders() {
-    try { const d = await api('/api/providers'); S.providers = d.providers || []; } catch (e) { S.providers = []; }
+    try { const d = await api('/api/providers'); S.providers = d.providers || []; if (d.version) S.version = d.version; } catch (e) { S.providers = []; }
     renderProviders(); renderProviderStatus();
   }
   function schedule() {
@@ -1325,16 +1326,65 @@
     } catch (e) { toast(e.message, 'bad'); }
   }
 
-  async function deleteRun(r) {
-    if (!confirm(`Hapus simulasi "${clean(r.title)}"? Tindakan ini tidak bisa dibatalkan.`)) return;
-    try { await api(`/api/runs/${r.id}`, { method: 'DELETE' }); if (S.runId === r.id) { S.runId = null; S.run = null; S.sig = ''; localStorage.removeItem('rasi-last'); } await loadHistory(); toast('Simulasi dihapus.'); }
-    catch (err) { toast(err.message, 'bad'); }
+  /* In-app confirmation sheet, resolves true when the user confirms. */
+  function askConfirm({ title, text = '', ok = 'Hapus', danger = true }) {
+    const dlg = $('#confirm-dialog');
+    $('#confirm-title').textContent = title; $('#confirm-text').textContent = text; $('#confirm-text').hidden = !text;
+    const okBtn = $('#confirm-ok'); okBtn.textContent = ok; okBtn.className = `btn ${danger ? 'btn-solid-danger' : 'btn-primary'}`;
+    dlg.returnValue = '';
+    return new Promise((resolve) => {
+      dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
+      dlg.showModal(); okBtn.focus();
+    });
   }
+  function forgetRun(id) {
+    if (S.runId !== id) return false;
+    clearTimeout(S.timer); stopReplay(); S.runId = null; S.run = null; S.sig = ''; localStorage.removeItem('rasi-last');
+    return true;
+  }
+  async function deleteRun(r) {
+    if (r.status === 'running') { toast('Hentikan simulasi sebelum menghapusnya.', 'bad'); return; }
+    if (!(await askConfirm({ title: 'Hapus simulasi ini?', text: `"${clean(r.title)}" beserta graf, unggahan, laporan, dan obrolannya akan dihapus permanen.` }))) return;
+    try {
+      await api(`/api/runs/${r.id}`, { method: 'DELETE' });
+      const wasOpen = forgetRun(r.id);
+      await loadHistory(); toast('Simulasi dihapus.', 'ok');
+      if (wasOpen && S.page === 'sim') { closeCard(); go('home'); }
+      if (S.page === 'settings') renderHistoryCard();
+    } catch (err) { toast(err.message, 'bad'); }
+  }
+  async function deleteAll(kind) {
+    const sims = kind === 'sim', list = sims ? S.runs.filter((r) => r.status !== 'running') : S.forecasts;
+    if (!list.length) return;
+    const noun = sims ? 'simulasi' : 'proyeksi';
+    if (!(await askConfirm({ title: `Hapus semua ${noun}?`, text: `${list.length} ${noun} akan dihapus permanen dari komputer ini. Tindakan ini tidak bisa dibatalkan.`, ok: `Hapus ${list.length} ${noun}` }))) return;
+    let done = 0;
+    for (const x of list) {
+      try { await api(`/api/${sims ? 'runs' : 'forecasts'}/${x.id}`, { method: 'DELETE' }); done++; if (sims) forgetRun(x.id); } catch (e) { /* keep going */ }
+    }
+    if (sims) await loadHistory(); else if (window.RASI.forecast) await window.RASI.forecast.load();
+    renderRecent(); renderHistoryCard();
+    toast(done === list.length ? `${done} ${noun} dihapus.` : `${done} dari ${list.length} ${noun} dihapus.`, done === list.length ? 'ok' : 'bad');
+  }
+  function renderHistoryCard() {
+    const box = $('#history-card'); if (!box) return; box.replaceChildren();
+    const running = S.runs.filter((r) => r.status === 'running').length;
+    const sims = S.runs.length - running, fcs = S.forecasts.length;
+    const row = (label, detail, count, kind) => {
+      const r = el('div', 'set-row');
+      const t = el('div', 'set-text'); t.append(el('b', '', label), el('span', '', detail)); r.append(t);
+      const b = button('btn btn-danger btn-sm', count ? 'Hapus semua' : 'Kosong', () => deleteAll(kind)); b.disabled = !count; r.append(b);
+      return r;
+    };
+    box.append(row('Riwayat simulasi', `${sims} simulasi tersimpan${running ? `, ${running} sedang berjalan` : ''}`, sims, 'sim'));
+    box.append(row('Riwayat proyeksi', `${fcs} proyeksi tersimpan`, fcs, 'fc'));
+  }
+  $('#run-delete').addEventListener('click', () => { if (S.run) deleteRun(S.run); });
 
   /* ------------------------------------------------------------------ */
   /* Pages and navigation                                                */
   /* ------------------------------------------------------------------ */
-  const PAGES = ['home', 'sim', 'forecast', 'settings', 'help'];
+  const PAGES = ['home', 'sim', 'forecast', 'settings', 'help', 'about'];
   function go(page, opts = {}) {
     if (!PAGES.includes(page)) page = 'home';
     const changed = S.page !== page;
@@ -1344,6 +1394,7 @@
     if (page === 'home') renderHome();
     else if (page === 'sim') renderAll();
     else if (page === 'settings') openSettings();
+    else if (page === 'about') renderAbout();
     else if (page === 'forecast' && window.RASI.forecast) window.RASI.forecast.show(opts);
     const pg = document.querySelector(`.page[data-page="${page}"]`);
     if (changed && pg) { pg.scrollTop = 0; pg.classList.remove('page-in'); void pg.offsetWidth; pg.classList.add('page-in'); }
@@ -1361,12 +1412,70 @@
     if (!items.length) { box.append(el('p', 'recent-empty', 'Belum ada pekerjaan tersimpan.')); return; }
     items.forEach((it) => {
       const on = it.type === 'sim' ? (S.page === 'sim' && it.id === S.runId) : (S.page === 'forecast' && cur === it.id);
-      const b = button(`recent${on ? ' is-on' : ''}`, [], () => (it.type === 'sim' ? openRun(it.id) : go('forecast', { id: it.id })));
+      const wrap = el('div', `recent-row${on ? ' is-on' : ''}`);
+      const b = button('recent', [], () => (it.type === 'sim' ? openRun(it.id) : go('forecast', { id: it.id })));
       b.append(icon(it.type === 'sim' ? 'graph' : 'chart'));
       const t = el('span', 'recent-text');
       t.append(el('span', 'recent-title', it.title), el('span', `recent-meta${it.status === 'running' ? ' live' : ''}`, it.type === 'sim' ? (it.status === 'running' ? `Berjalan ${it.progress || 0}%` : `${STATUS[it.status] || ''}, ${formatDate(it.at)}`) : `Proyeksi, ${formatDate(it.at)}`));
-      b.append(t); box.append(b);
+      b.append(t); wrap.append(b);
+      if (it.status !== 'running') {
+        const label = it.type === 'sim' ? 'Hapus simulasi' : 'Hapus proyeksi';
+        wrap.append(button('icon-btn small recent-del', icon('trash'), (e) => {
+          e.stopPropagation();
+          if (it.type === 'sim') deleteRun(S.runs.find((r) => r.id === it.id) || it);
+          else if (window.RASI.forecast) window.RASI.forecast.remove(S.forecasts.find((f) => f.id === it.id) || it);
+        }, label));
+      }
+      box.append(wrap);
     });
+  }
+
+  /* About */
+  const DEV = {
+    name: 'Rian Firnanda Irsyadani',
+    role: 'Profesional teknologi informasi',
+    focus: 'Operasional digital, manajemen sistem, dan tata kelola sektor publik.',
+    bio: 'Latar administrasi publik yang bertemu dengan kebiasaan ngoprek teknologi. Senang mengubah proses administrasi yang berbelit menjadi sesuatu yang sederhana dan benar-benar dipakai orang.',
+    place: 'Bengkulu, Indonesia',
+    portfolio: 'https://rianfirnanda.vercel.app',
+    github: 'https://github.com/Rianfirnanda',
+    repo: 'https://github.com/Rianfirnanda/rasi-bengkulu'
+  };
+  function linkRow(label, url, text) {
+    const r = button('set-row link-row', [], () => openExternal(url));
+    const t = el('div', 'set-text'); t.append(el('b', '', label), el('span', '', text || url.replace(/^https?:\/\//, '')));
+    r.append(t, icon('external')); r.title = url;
+    return r;
+  }
+  function renderAbout() {
+    const page = $('#page-about');
+    const inner = el('div', 'page-inner narrow about');
+    const app = el('header', 'about-app');
+    const logo = el('img', 'about-logo'); logo.src = '/logo.svg'; logo.alt = '';
+    const at = el('div'); at.append(el('h1', '', 'RASI Bengkulu'), el('p', 'about-ver', `Versi ${S.version || '0.3'}`), el('p', '', 'Ruang simulasi kebijakan dengan banyak agen AI, riset isu terbaru dari internet, dan proyeksi data angka dengan TimesFM. Dibuat agar mudah dipakai pemangku kebijakan dan peneliti.'));
+    app.append(logo, at); inner.append(app);
+
+    inner.append(el('div', 'group-caption', 'Pengembang'));
+    const dev = el('section', 'group glass dev-card');
+    const head = el('div', 'dev-head');
+    const av = el('div', 'dev-avatar', 'RF'); av.setAttribute('aria-hidden', 'true');
+    const who = el('div', 'dev-who'); who.append(el('h2', '', DEV.name), el('p', 'dev-role', DEV.role), el('p', 'dev-place', DEV.place));
+    head.append(av, who);
+    const cta = button('btn btn-primary', [el('span', '', 'Buka portofolio'), icon('external')], () => openExternal(DEV.portfolio)); cta.title = DEV.portfolio;
+    head.append(cta);
+    dev.append(head, el('p', 'dev-focus', DEV.focus), el('p', 'dev-bio', DEV.bio));
+    inner.append(dev);
+    const links = el('div', 'group glass');
+    links.append(linkRow('Portofolio', DEV.portfolio), linkRow('GitHub', DEV.github));
+    inner.append(links);
+
+    inner.append(el('div', 'group-caption', 'Aplikasi'));
+    const info = el('div', 'group glass');
+    const fact = (k, v) => { const r = el('div', 'set-row'); const t = el('div', 'set-text'); t.append(el('b', '', k), el('span', '', v)); r.append(t); return r; };
+    info.append(fact('Versi', S.version || '0.3'), linkRow('Kode sumber', DEV.repo), fact('Teknologi', 'Rust, WebView2, dan TimesFM dari Google Research'), fact('Data', 'Riwayat, pengaturan, dan kunci API tersimpan di komputer ini saja'));
+    inner.append(info);
+    inner.append(el('p', 'group-note', 'Hasil simulasi dan proyeksi adalah bahan pertimbangan, bukan kepastian. Periksa sumber dan gunakan penilaian manusia sebelum mengambil keputusan.'));
+    page.replaceChildren(inner);
   }
 
   /* Home */
@@ -1646,6 +1755,7 @@
     $('#set-key').placeholder = c.has_key ? 'Kunci tersimpan. Isi hanya jika ingin mengganti.' : 'Tempel kunci API';
     renderPresets();
     if (window.RASI.forecast) window.RASI.forecast.engineCard();
+    renderHistoryCard();
   }
   async function saveSettings() {
     const body = { base_url: $('#set-base').value.trim(), model: $('#set-model').value.trim(), preset: S.preset, api_key: $('#set-key').value.trim() || null };
@@ -1719,8 +1829,8 @@
   /* Shared helpers for forecast.js */
   window.RASI = {
     el, svgEl, button, icon, api, toast, clean, fmt, short, formatDate, renderMarkdown, saveFile, fileBase, csvCell, popMenu, badge,
-    providers: () => S.providers, pickProvider, go, openSetup, page: () => S.page,
-    setForecasts(list) { S.forecasts = list; renderRecent(); },
+    providers: () => S.providers, pickProvider, go, openSetup, page: () => S.page, askConfirm, openExternal,
+    setForecasts(list) { S.forecasts = list; renderRecent(); if (S.page === 'settings') renderHistoryCard(); },
     forecasts: () => S.forecasts, refreshRecent: renderRecent, renderHome: () => { if (S.page === 'home') renderHome(); }
   };
 

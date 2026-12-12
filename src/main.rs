@@ -123,7 +123,39 @@ fn find_cli(name: &str) -> Option<PathBuf> {
  }
  None
 }
-fn codex_executable() -> Option<PathBuf> { find_cli("codex") }
+/// Codex CLI: from PATH, else the one inside the ChatGPT Codex app from the
+/// Microsoft Store, else Cindy's bundled copy. All use the same ChatGPT login.
+fn codex_executable() -> Option<PathBuf> {
+ if let Some(p) = find_cli("codex") { return Some(p); }
+ if !cfg!(windows) { return None; }
+ store_codex().or_else(|| newest_bundled("codex-package", &["bin", "codex.exe"]))
+}
+fn store_codex() -> Option<PathBuf> {
+ let inside = |dir: PathBuf| Some(dir.join("app").join("resources").join("codex.exe")).filter(|p| p.is_file());
+ // Listing WindowsApps is often denied, so ask Windows where the package lives.
+ static LOCATION: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+ let found = LOCATION.get_or_init(|| {
+  let mut c = std::process::Command::new("powershell.exe");
+  #[cfg(windows)] { use std::os::windows::process::CommandExt; c.creation_flags(NO_WINDOW); }
+  let out = c.args(["-NoProfile", "-NonInteractive", "-Command", "(Get-AppxPackage -Name OpenAI.Codex | Sort-Object Version -Descending | Select-Object -First 1).InstallLocation"])
+   .stdout(Stdio::piped()).stderr(Stdio::null()).output().ok()?;
+  let dir = String::from_utf8_lossy(&out.stdout).trim().to_string();
+  (!dir.is_empty()).then(|| PathBuf::from(dir))
+ });
+ found.clone().and_then(inside)
+}
+/// Highest version folder under %APPDATA%\CindyGlobal\<root> holding the given file.
+fn newest_bundled(root: &str, rel: &[&str]) -> Option<PathBuf> {
+ let base = PathBuf::from(std::env::var_os("APPDATA")?).join("CindyGlobal").join(root);
+ let mut versions: Vec<_> = std::fs::read_dir(base).ok()?.flatten().filter_map(|entry| {
+  let name = entry.file_name().to_string_lossy().to_string();
+  let version: Option<Vec<u64>> = name.split('.').map(|n| n.parse().ok()).collect();
+  let path = rel.iter().fold(entry.path(), |p, r| p.join(r));
+  version.filter(|_| path.is_file()).map(|v| (v, path))
+ }).collect();
+ versions.sort_by(|a, b| b.0.cmp(&a.0));
+ versions.into_iter().next().map(|(_, path)| path)
+}
 /// Last lines of a tool's error output, for messages the user can act on.
 fn tail_text(bytes: &[u8]) -> String {
  let text = String::from_utf8_lossy(bytes);
@@ -136,18 +168,7 @@ fn with_detail(msg: &str, detail: &str) -> String { if detail.is_empty() { msg.t
 // a fallback only; authentication remains Claude Code's own default profile.
 fn claude_executable() -> Option<PathBuf> {
  if let Some(p) = find_cli("claude") { return Some(p); }
- if cfg!(windows) {
-  let root = PathBuf::from(std::env::var_os("APPDATA")?).join("CindyGlobal").join("claude-code");
-  let mut versions: Vec<_> = std::fs::read_dir(root).ok()?.flatten().filter_map(|entry| {
-   let name = entry.file_name().to_string_lossy().to_string();
-   let version: Option<Vec<u64>> = name.split('.').map(|n| n.parse().ok()).collect();
-   let path = entry.path().join("claude.exe");
-   version.filter(|_| path.is_file()).map(|v| (v, path))
-  }).collect();
-  versions.sort_by(|a, b| b.0.cmp(&a.0));
-  return versions.into_iter().next().map(|(_, path)| path);
- }
- None
+ if cfg!(windows) { newest_bundled("claude-code", &["claude.exe"]) } else { None }
 }
 fn claude_subscription_env(cmd: &mut tokio::process::Command) -> &mut tokio::process::Command {
  let selected = std::env::var_os("CIVIS_CLAUDE_CONFIG_DIR").or_else(|| std::env::var_os("RASI_CLAUDE_CONFIG_DIR")).filter(|value| !value.is_empty())

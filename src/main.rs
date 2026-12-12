@@ -11,6 +11,7 @@
 
 mod forecast;
 mod research;
+mod update;
 
 use axum::{body::Bytes, extract::{DefaultBodyLimit, Path, State}, http::{HeaderMap, StatusCode}, middleware::{self, Next}, response::{IntoResponse, Response}, routing::{get, post}, Json, Router};
 use chrono::Utc;
@@ -94,15 +95,47 @@ fn same(a: &str, b: &str) -> bool { a.trim().eq_ignore_ascii_case(b.trim()) }
 /* ------------------------------------------------------------------ */
 /* AI providers                                                        */
 /* ------------------------------------------------------------------ */
-fn installed(name: &str) -> bool {
+/// Full path of a command-line tool. On Windows `where` may list an npm `.cmd`
+/// shim next to an extensionless script, so prefer .exe, then .cmd or .bat.
+fn find_cli(name: &str) -> Option<PathBuf> {
  let mut c = std::process::Command::new(if cfg!(windows) { "where" } else { "which" });
  #[cfg(windows)] { use std::os::windows::process::CommandExt; c.creation_flags(NO_WINDOW); }
- c.arg(name).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+ let out = c.arg(name).stdout(Stdio::piped()).stderr(Stdio::null()).output().ok()?;
+ let found: Vec<PathBuf> = if out.status.success() {
+  String::from_utf8_lossy(&out.stdout).lines().map(|l| PathBuf::from(l.trim())).filter(|p| p.is_file()).collect()
+ } else { Vec::new() };
+ let pick = |list: &[PathBuf]| -> Option<PathBuf> {
+  if !cfg!(windows) { return list.first().cloned(); }
+  ["exe", "cmd", "bat"].iter().find_map(|ext| list.iter().find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext))).cloned())
+ };
+ if let Some(p) = pick(&found) { return Some(p); }
+ // A Start-menu launch can carry an older PATH, so also look in the usual install folders.
+ if cfg!(windows) {
+  let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
+  let mut guesses = Vec::new();
+  if let Some(home) = env("USERPROFILE") { guesses.push(home.join(".local").join("bin").join(format!("{name}.exe"))); }
+  if let Some(app) = env("APPDATA") { guesses.push(app.join("npm").join(format!("{name}.cmd"))); }
+  if let Some(local) = env("LOCALAPPDATA") {
+   guesses.push(local.join("Programs").join(name).join(format!("{name}.exe")));
+   guesses.push(local.join("pnpm").join(format!("{name}.cmd")));
+  }
+  return guesses.into_iter().find(|p| p.is_file());
+ }
+ None
 }
+fn codex_executable() -> Option<PathBuf> { find_cli("codex") }
+/// Last lines of a tool's error output, for messages the user can act on.
+fn tail_text(bytes: &[u8]) -> String {
+ let text = String::from_utf8_lossy(bytes);
+ let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+ let t = lines[lines.len().saturating_sub(2)..].join(" ");
+ excerpt(&t, 220)
+}
+fn with_detail(msg: &str, detail: &str) -> String { if detail.is_empty() { msg.to_string() } else { format!("{msg} Keterangan: {detail}") } }
 // Prefer the user's regular installation. Cindy's unmodified bundled binary is
 // a fallback only; authentication remains Claude Code's own default profile.
 fn claude_executable() -> Option<PathBuf> {
- if installed("claude") { return Some(PathBuf::from("claude")); }
+ if let Some(p) = find_cli("claude") { return Some(p); }
  if cfg!(windows) {
   let root = PathBuf::from(std::env::var_os("APPDATA")?).join("CindyGlobal").join("claude-code");
   let mut versions: Vec<_> = std::fs::read_dir(root).ok()?.flatten().filter_map(|entry| {
@@ -137,7 +170,7 @@ fn custom_ready(c: &Custom) -> bool { !c.base_url.is_empty() && !c.model.is_empt
 fn provider_ready(provider: &str) -> Result<(), String> {
  match provider {
   "claude" if claude_executable().is_none() => Err("Claude Code belum ditemukan. Pasang Claude Code dan masuk dengan akun Claude.".into()),
-  "codex" if !installed("codex") => Err("Codex CLI belum ditemukan. Pasang Codex dan masuk dengan akun ChatGPT.".into()),
+  "codex" if codex_executable().is_none() => Err("Codex CLI belum ditemukan. Pasang Codex dan masuk dengan akun ChatGPT.".into()),
   "custom" | "deepseek" if !custom_ready(&load_custom()) => Err("API kustom belum diatur. Buka Pengaturan API.".into()),
   "claude" | "codex" | "custom" | "deepseek" => Ok(()),
   _ => Err("Penyedia AI tidak dikenal.".into()),
@@ -165,36 +198,42 @@ async fn call_ai_ext(app: &App, provider: &str, prompt: &str, web: bool) -> Resu
   let executable = claude_executable().ok_or("Claude Code belum ditemukan.")?;
   let mut auth = tokio::process::Command::new(&executable);
   #[cfg(windows)] auth.creation_flags(NO_WINDOW);
-  claude_subscription_env(&mut auth).args(["auth", "status"]).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
-  let status = auth.output().await.map_err(|_| "Status masuk Claude Code tidak dapat diperiksa.".to_string())?;
-  let info: Value = serde_json::from_slice(&status.stdout).map_err(|_| "Status masuk Claude Code tidak dapat dibaca.".to_string())?;
-  if !status.status.success() || info["loggedIn"].as_bool() != Some(true) || info["authMethod"].as_str() != Some("claude.ai") {
-   return Err("Masuk ke Claude Code menggunakan akun Claude Anda terlebih dahulu. Mode ini memakai langganan Claude, bukan API key.".into());
+  claude_subscription_env(&mut auth).args(["auth", "status"]).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+  let status = auth.output().await.map_err(|e| format!("Claude Code ditemukan di {} tetapi tidak dapat dijalankan ({e}). Pasang ulang Claude Code.", executable.display()))?;
+  let info: Value = serde_json::from_slice(&status.stdout).map_err(|_| with_detail("Status masuk Claude Code tidak dapat dibaca. Perbarui Claude Code dengan perintah claude update, lalu masuk dengan claude auth login.", &tail_text(&status.stderr)))?;
+  if info["loggedIn"].as_bool() != Some(true) {
+   return Err("Claude Code belum masuk. Buka terminal, jalankan claude auth login, lalu masuk dengan akun Claude Pro atau Max.".into());
+  }
+  let method = info["authMethod"].as_str().unwrap_or("");
+  if method != "claude.ai" && method != "oauth_token" {
+   return Err(format!("Claude Code masuk dengan cara \"{method}\", bukan akun langganan Claude. Jalankan claude auth login dan pilih akun Claude Pro atau Max."));
   }
   let mut cmd = tokio::process::Command::new(executable);
   #[cfg(windows)] cmd.creation_flags(NO_WINDOW);
   claude_subscription_env(&mut cmd);
   let tools = if web { "WebSearch,WebFetch" } else { "" };
   cmd.args(["--print", "--output-format", "json", "--tools", tools, "--allowedTools", tools, "--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"])
-   .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
-  let mut child = cmd.spawn().map_err(|_| "Claude Code tidak dapat dijalankan. Periksa instalasi dan login akun.".to_string())?;
+   .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+  let mut child = cmd.spawn().map_err(|e| format!("Claude Code tidak dapat dijalankan ({e}). Periksa instalasi."))?;
   if let Some(mut stdin) = child.stdin.take() { stdin.write_all(full.as_bytes()).await.map_err(|_| "Gagal mengirim tugas ke Claude Code.".to_string())?; }
   let out = child.wait_with_output().await.map_err(|_| "Claude Code berhenti sebelum menghasilkan jawaban.".to_string())?;
-  let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| "Respons Claude Code tidak dapat dibaca. Periksa login dan instalasi.".to_string())?;
+  let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| with_detail("Respons Claude Code tidak dapat dibaca. Versi lama belum mendukung mode ini, jadi perbarui dengan perintah claude update.", &tail_text(&out.stderr)))?;
   if !out.status.success() || v["is_error"].as_bool() == Some(true) {
    if v["api_error_code"].as_str() == Some("oauth_not_allowed_for_organization") { return Err("Claude menolak akses langganan akun ini (403). Periksa status langganan dan penagihan di Claude.".into()); }
-   return Err("Claude Code gagal. Periksa login Claude, status langganan, kuota, dan koneksi internet.".into());
+   let detail = v["result"].as_str().map(|t| excerpt(t.trim(), 220)).filter(|t| !t.is_empty()).unwrap_or_else(|| tail_text(&out.stderr));
+   return Err(with_detail("Claude Code gagal. Periksa login Claude, status langganan, kuota, dan koneksi internet.", &detail));
   }
   return v["result"].as_str().filter(|s| !s.trim().is_empty()).map(str::to_string).ok_or("Claude Code tidak mengembalikan teks.".into());
  }
- let mut cmd = tokio::process::Command::new("codex");
+ let codex = codex_executable().ok_or("Codex CLI belum ditemukan.")?;
+ let mut cmd = tokio::process::Command::new(&codex);
  #[cfg(windows)] cmd.creation_flags(NO_WINDOW);
  cmd.args(["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--sandbox", "read-only", "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps", "--disable", "browser_use", "--disable", "plugins", "--disable", "hooks", "--disable", "multi_agent_v2", "-"])
-  .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
- let mut child = cmd.spawn().map_err(|_| "Codex tidak dapat dijalankan. Periksa instalasi dan login akun.".to_string())?;
+  .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+ let mut child = cmd.spawn().map_err(|e| format!("Codex ditemukan di {} tetapi tidak dapat dijalankan ({e}). Pasang ulang Codex CLI.", codex.display()))?;
  if let Some(mut stdin) = child.stdin.take() { stdin.write_all(full.as_bytes()).await.map_err(|_| "Gagal mengirim tugas ke Codex.".to_string())?; }
  let out = child.wait_with_output().await.map_err(|_| "Codex berhenti sebelum menghasilkan jawaban.".to_string())?;
- if !out.status.success() { return Err("Codex gagal. Periksa login ChatGPT, kuota, dan pengaturan Codex Anda.".into()); }
+ if !out.status.success() { return Err(with_detail("Codex gagal. Periksa login ChatGPT, kuota, dan pengaturan Codex Anda.", &tail_text(&out.stderr))); }
  let text = String::from_utf8_lossy(&out.stdout);
  let mut last = None;
  for line in text.lines() { if let Ok(v) = serde_json::from_str::<Value>(line) { if v["type"] == "item.completed" && v["item"]["type"] == "agent_message" { if let Some(t) = v["item"]["text"].as_str() { last = Some(t.to_string()); } } } }
@@ -462,7 +501,7 @@ fn public(run: &Run) -> Value {
  v
 }
 async fn providers() -> Json<Value> {
- let codex = installed("codex"); let claude = claude_executable().is_some(); let c = load_custom(); let custom = custom_ready(&c);
+ let codex = codex_executable().is_some(); let claude = claude_executable().is_some(); let c = load_custom(); let custom = custom_ready(&c);
  Json(json!({"version": env!("CARGO_PKG_VERSION"), "providers":[
   {"id":"claude","label":"Claude Pro / Max","available":claude,"detail":if claude {"Memakai langganan Claude lewat Claude Code yang sudah masuk di komputer ini."} else {"Pasang Claude Code resmi lalu masuk dengan akun Claude Anda."}},
   {"id":"codex","label":"ChatGPT Plus / Pro","available":codex,"detail":if codex {"Memakai langganan ChatGPT lewat Codex CLI yang sudah masuk di komputer ini."} else {"Pasang Codex CLI resmi lalu masuk dengan akun ChatGPT."}},
@@ -676,6 +715,22 @@ async fn forecast_explain(State(app): State<App>, Path(id): Path<String>, Json(i
  Ok(Json(rec.clone()))
 }
 #[derive(Deserialize)] struct OpenIn { url: String }
+async fn update_status() -> Json<Value> { Json(json!(update::snapshot())) }
+async fn update_check() -> Json<Value> {
+ tokio::spawn(update::check());
+ tokio::time::sleep(Duration::from_millis(150)).await;
+ Json(json!(update::snapshot()))
+}
+async fn update_apply(State(app): State<App>) -> ApiResult<Value> {
+ let running = app.runs.lock().map(|r| r.values().any(|x| x.status == "running")).unwrap_or(false);
+ if running { return Err(err(StatusCode::CONFLICT, "Masih ada simulasi yang berjalan. Tunggu sampai selesai, lalu perbarui.")); }
+ let forecasting = app.job.lock().map(|j| j.state == "running").unwrap_or(false);
+ if forecasting { return Err(err(StatusCode::CONFLICT, "Mesin proyeksi sedang dipasang. Tunggu sampai selesai, lalu perbarui.")); }
+ update::apply(true).map_err(|e| err(StatusCode::BAD_REQUEST, &e))?;
+ // Give the page a moment to receive the answer, then close so the installer can replace the files.
+ std::thread::spawn(|| { std::thread::sleep(Duration::from_millis(900)); std::process::exit(0); });
+ Ok(Json(json!({"ok": true})))
+}
 async fn open_url(Json(input): Json<OpenIn>) -> ApiResult<Value> {
  let u = input.url.trim();
  if !(u.starts_with("https://") || u.starts_with("http://")) || u.chars().any(|c| c.is_whitespace() || c == '"') { return Err(err(StatusCode::BAD_REQUEST, "Tautan tidak valid.")); }
@@ -737,6 +792,9 @@ async fn run_backend(listener: std::net::TcpListener) {
   .route("/api/runs/{id}/chat", post(chat))
   .route("/api/runs/{id}/rerun", post(rerun))
   .route("/api/open", post(open_url))
+  .route("/api/update", get(update_status))
+  .route("/api/update/check", post(update_check))
+  .route("/api/update/apply", post(update_apply))
   .route("/api/table/extract", post(table_extract).layer(DefaultBodyLimit::max(30_000_000)))
   .route("/api/forecast/engine", get(engine_status))
   .route("/api/forecast/engine/install", post(engine_install))
@@ -747,6 +805,7 @@ async fn run_backend(listener: std::net::TcpListener) {
   .layer(DefaultBodyLimit::max(100_000))
   .layer(middleware::from_fn(local_only))
   .with_state(app);
+ update::spawn_loop();
  let listener = tokio::net::TcpListener::from_std(listener).expect("Gagal membuka layanan lokal");
  axum::serve(listener, router).await.unwrap();
 }
@@ -755,6 +814,27 @@ async fn run_backend(listener: std::net::TcpListener) {
 mod tests {
  use super::*;
  fn persona(n: &str) -> Persona { Persona { name: n.into(), role: "r".into(), ..Default::default() } }
+ #[cfg(windows)]
+ #[test]
+ fn npm_cmd_shims_are_found_and_run() {
+  // npm installs an extensionless script plus a .cmd shim; the shim is the one that runs on Windows.
+  let dir = std::env::temp_dir().join(format!("rasi-cli-test-{}", std::process::id()));
+  std::fs::create_dir_all(&dir).unwrap();
+  std::fs::write(dir.join("rasifake"), "#!/bin/sh\n").unwrap();
+  std::fs::write(dir.join("rasifake.cmd"), "@echo off\r\necho shim-ok %*\r\n").unwrap();
+  let old = std::env::var_os("PATH").unwrap_or_default();
+  let mut paths = vec![dir.clone()];
+  paths.extend(std::env::split_paths(&old));
+  unsafe { std::env::set_var("PATH", std::env::join_paths(paths).unwrap()); }
+  let found = find_cli("rasifake");
+  let out = found.as_ref().map(|p| std::process::Command::new(p).args(["--print", "--tools", "", "--safe-mode"]).output());
+  unsafe { std::env::set_var("PATH", &old); }
+  let _ = std::fs::remove_dir_all(&dir);
+  let found = found.expect("shim should be found");
+  assert!(found.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd")), "picked {}", found.display());
+  let text = String::from_utf8_lossy(&out.unwrap().expect("shim should run").stdout).to_string();
+  assert!(text.contains("shim-ok") && text.contains("--safe-mode"), "output: {text}");
+ }
  #[test]
  fn old_runs_are_migrated_to_posts() {
   let mut r = Run { status: "completed".into(), events: vec![
@@ -798,6 +878,6 @@ fn main() {
  event_loop.run(move |event, _, control_flow| {
   let _ = &webview;
   *control_flow = ControlFlow::Wait;
-  if let Event::WindowEvent { event: WindowEvent::CloseRequested, .. } = event { *control_flow = ControlFlow::Exit; }
+  if let Event::WindowEvent { event: WindowEvent::CloseRequested, .. } = event { update::apply_on_exit(); *control_flow = ControlFlow::Exit; }
  });
 }

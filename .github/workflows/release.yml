@@ -1,0 +1,64 @@
+name: Rilis
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag rilis, misalnya v0.3.2
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Cocokkan tag dengan versi aplikasi
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$v" -ne $env:TAG) { throw "Tag $env:TAG tidak sama dengan versi di Cargo.toml ($v)." }
+
+      - name: Uji
+        run: cargo test --release
+
+      - name: Bangun aplikasi
+        run: cargo build --release --bin rasi-bengkulu
+
+      - name: Bangun installer
+        run: cargo build --release --features installer --bin rasi-installer
+
+      - name: Siapkan berkas
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/rasi-installer.exe dist/RASI-Bengkulu-Setup.exe
+          Get-FileHash dist/RASI-Bengkulu-Setup.exe -Algorithm SHA256 | Format-List
+
+      - name: Terbitkan rilis
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = "docs/rilis/$env:TAG.md"
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG dist/RASI-Bengkulu-Setup.exe --clobber
+          } elseif (Test-Path $notes) {
+            gh release create $env:TAG dist/RASI-Bengkulu-Setup.exe --title "RASI Bengkulu $env:TAG" --notes-file $notes
+          } else {
+            gh release create $env:TAG dist/RASI-Bengkulu-Setup.exe --title "RASI Bengkulu $env:TAG" --generate-notes
+          }

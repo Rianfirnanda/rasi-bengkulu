@@ -153,6 +153,15 @@ kbd { font: 500 10.5px/1 var(--font); padding: 3px 5px; border-radius: 5px; back
 .recent-empty { font-size: 12px; color: var(--ink-3); padding: 4px 10px; margin: 0; }
 .side-foot { padding-top: 8px; border-top: .5px solid var(--line); }
 .theme-switch { width: 100%; }
+.update-pill { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 8px; padding: 9px 10px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, var(--raised)); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--accent) 28%, transparent); }
+.update-pill[hidden] { display: none; }
+.update-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.update-text b { font-size: 12.5px; font-weight: 650; }
+.update-text span { font-size: 11.5px; color: var(--ink-2); }
+.update-bar { flex-basis: 100%; height: 4px; }
+.update-notes { padding: 2px 0 10px; font-size: 12.5px; }
+.update-notes summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 4px 0; }
+.update-notes .report-body { margin-top: 6px; font-size: 12.5px; }
 .theme-switch > button { flex: 1; padding: 3px 4px !important; font-size: 11.5px !important; }
 
 /* Main and pages */
@@ -728,7 +737,8 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 20p
 .help-note { margin-top: 16px; padding: 12px 14px; border-radius: 12px; background: var(--panel-2); box-shadow: inset 0 0 0 .5px var(--line); font-size: 12.5px; }
 .help-note p { margin: 6px 0 0; color: var(--ink-2); }
 
-.toast { display: inline-flex; align-items: center; gap: 8px; position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 50; padding: 10px 16px; border-radius: 12px; background: color-mix(in srgb, var(--ink) 92%, transparent); color: var(--panel); font-size: 13px; font-weight: 550; box-shadow: var(--shadow-pop); animation: toast-in .25s cubic-bezier(.2, .9, .3, 1.2); max-width: calc(100vw - 40px); }
+.toast { display: inline-flex; align-items: center; gap: 8px; position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 50; padding: 10px 16px; border-radius: 12px; background: color-mix(in srgb, var(--ink) 92%, transparent); color: var(--panel); font-size: 13px; font-weight: 550; box-shadow: var(--shadow-pop); animation: toast-in .25s cubic-bezier(.2, .9, .3, 1.2); max-width: min(620px, calc(100vw - 40px)); line-height: 1.4; }
+.toast .ic { flex: none; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } }
 
 

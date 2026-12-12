@@ -36,6 +36,8 @@ Simulasi kebijakan dengan banyak agen AI, riset isu terbaru, dan proyeksi data d
 
 Unduh **RASI-Bengkulu-Setup.exe** dari [rilis terbaru](https://github.com/Rianfirnanda/rasi-bengkulu/releases/latest), jalankan, lalu buka RASI Bengkulu dari menu Start. Membutuhkan Windows 10 atau 11 dengan WebView2 Runtime.
 
+Setelah terpasang, RASI memperbarui dirinya sendiri. Versi baru diunduh di latar belakang dan terpasang saat aplikasi ditutup. Riwayat dan pengaturan tidak ikut berubah.
+
 ## Mesin AI
 
 | Penyedia | Cara pakai |
@@ -58,6 +60,8 @@ Pemakaian mengikuti batas dan ketentuan akun masing-masing, termasuk [ketentuan 
 ```
 
 Membutuhkan [Rust](https://www.rust-lang.org/tools/install). Data pengguna berada di folder `data/` dan tidak disertakan di Git.
+
+Installer resmi dibangun oleh GitHub Actions setiap kali tag versi seperti `v0.3.2` didorong. Versi di `Cargo.toml` harus sama dengan tag. Catatan rilis diambil dari `docs/rilis/<tag>.md`.
 
 ## Catatan
 

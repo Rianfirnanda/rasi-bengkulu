@@ -76,9 +76,9 @@
     const d = new Date(v); if (isNaN(d)) return '';
     return d.toLocaleString('id-ID', long ? { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   };
-  function toast(msg, kind = '') {
+  function toast(msg, kind = '', ms = 3200) {
     const t = $('#toast'); t.replaceChildren(); if (kind) t.append(icon(kind === 'ok' ? 'check' : 'x')); t.append(document.createTextNode(clean(msg))); t.className = `toast ${kind}`; t.hidden = false;
-    clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3200);
+    clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, ms);
   }
   async function api(url, opt = {}) {
     const res = await fetch(url, opt);
@@ -1290,7 +1290,7 @@
         renderTop(); renderStepper(); renderViz();
         if (!(typing && S.step === 'interaksi')) renderWork(true);
         if (statusChanged || run.status === 'running') loadHistory();
-        if (statusChanged) { if (run.status === 'completed') toast('Simulasi selesai. Laporan siap dibaca.', 'ok'); else if (run.status === 'failed') toast('Simulasi gagal. Lihat keterangan di panel kanan.', 'bad'); }
+        if (statusChanged) { if (run.status === 'completed') toast('Simulasi selesai. Laporan siap dibaca.', 'ok'); else if (run.status === 'failed') toast(run.error ? `Simulasi gagal. ${run.error}` : 'Simulasi gagal.', 'bad', 9000); }
         if (Graph.selected) { /* keep card fresh */ }
       }
     } catch (e) { /* retry on next tick */ }
@@ -1447,6 +1447,69 @@
     r.append(t, icon('external')); r.title = url;
     return r;
   }
+  /* Updates: the app downloads new releases itself; this only shows the state. */
+  function updateText(u) {
+    switch (u.state) {
+      case 'checking': return 'Memeriksa versi terbaru di GitHub';
+      case 'current': return `Sudah versi terbaru${u.checked_at ? `. Diperiksa ${u.checked_at}` : ''}`;
+      case 'downloading': return `Mengunduh versi ${u.latest}, ${u.progress || 0}%`;
+      case 'ready': return `Versi ${u.latest} siap. Terpasang otomatis saat RASI ditutup, atau perbarui sekarang.`;
+      case 'installing': return 'Memasang pembaruan';
+      case 'available': return `Versi ${u.latest} tersedia. Unduh installer dari halaman rilis.`;
+      case 'error': return u.error || 'Pemeriksaan pembaruan gagal.';
+      default: return 'Pembaruan diperiksa otomatis setiap kali RASI dibuka';
+    }
+  }
+  async function loadUpdate() {
+    let u; try { u = await api('/api/update'); } catch (e) { return; }
+    const was = S.update && S.update.state;
+    S.update = u; renderUpdatePill();
+    if (S.page === 'about') renderUpdateCard();
+    if (u.state === 'ready' && was && was !== 'ready') toast(`Versi ${u.latest} siap dipasang.`, 'ok', 6000);
+    clearTimeout(S.updTimer);
+    S.updTimer = setTimeout(loadUpdate, u.state === 'checking' || u.state === 'downloading' ? 1500 : u.state === 'idle' ? 4000 : 60000);
+  }
+  async function checkUpdate() {
+    try { S.update = await api('/api/update/check', { method: 'POST' }); } catch (e) { toast(e.message, 'bad'); }
+    renderUpdatePill(); renderUpdateCard();
+    clearTimeout(S.updTimer); S.updTimer = setTimeout(loadUpdate, 1200);
+  }
+  async function applyUpdate() {
+    const u = S.update || {};
+    const ok = await askConfirm({ title: `Perbarui ke versi ${u.latest}?`, text: 'RASI akan tertutup sebentar lalu terbuka lagi. Riwayat, pengaturan, dan kunci API tetap tersimpan.', ok: 'Perbarui', danger: false });
+    if (!ok) return;
+    try { await api('/api/update/apply', { method: 'POST' }); toast('Memasang pembaruan. RASI akan terbuka lagi.', 'ok', 10000); S.update = { ...u, state: 'installing' }; renderUpdatePill(); renderUpdateCard(); }
+    catch (e) { toast(e.message, 'bad', 6000); }
+  }
+  function renderUpdatePill() {
+    const box = $('#update-pill'); if (!box) return;
+    const u = S.update || {};
+    const show = ['downloading', 'ready', 'available', 'installing'].includes(u.state);
+    box.hidden = !show; if (!show) return;
+    box.replaceChildren();
+    const t = el('div', 'update-text');
+    t.append(el('b', '', u.state === 'installing' ? 'Memasang pembaruan' : `Versi ${u.latest}`), el('span', '', u.state === 'downloading' ? `Mengunduh, ${u.progress || 0}%` : u.state === 'ready' ? 'Siap dipasang' : u.state === 'installing' ? 'Sebentar lagi terbuka' : 'Tersedia di GitHub'));
+    box.append(t);
+    if (u.state === 'ready') box.append(button('btn btn-primary btn-sm', 'Perbarui', applyUpdate));
+    else if (u.state === 'available') box.append(button('btn btn-secondary btn-sm', 'Unduh', () => openExternal(u.page || `${DEV.repo}/releases/latest`)));
+    if (u.state === 'downloading') { const bar = el('div', 'progress update-bar'); const f = el('span'); f.style.width = `${u.progress || 2}%`; bar.append(f); box.append(bar); }
+  }
+  function renderUpdateCard() {
+    const box = $('#update-card'); if (!box) return;
+    const u = S.update || { state: 'idle' };
+    box.replaceChildren();
+    const r = el('div', 'set-row');
+    const t = el('div', 'set-text'); t.append(el('b', '', `Versi ${S.version || u.current || ''}`), el('span', '', updateText(u))); r.append(t);
+    if (u.state === 'ready') r.append(button('btn btn-primary btn-sm', 'Perbarui sekarang', applyUpdate));
+    else if (u.state === 'available') r.append(button('btn btn-secondary btn-sm', 'Buka rilis', () => openExternal(u.page || `${DEV.repo}/releases/latest`)));
+    else { const b = button('btn btn-secondary btn-sm', u.state === 'checking' ? 'Memeriksa' : 'Periksa sekarang', checkUpdate); b.disabled = ['checking', 'downloading', 'installing'].includes(u.state); r.append(b); }
+    box.append(r);
+    if (u.state === 'downloading') { const bar = el('div', 'progress'); const f = el('span'); f.style.width = `${u.progress || 2}%`; bar.append(f); box.append(bar); }
+    if (u.notes && ['ready', 'available', 'downloading'].includes(u.state)) {
+      const n = el('details', 'update-notes'); n.append(el('summary', '', 'Apa yang baru'));
+      n.append(renderMarkdown(u.notes)); box.append(n);
+    }
+  }
   function renderAbout() {
     const page = $('#page-about');
     const inner = el('div', 'page-inner narrow about');
@@ -1472,10 +1535,14 @@
     inner.append(el('div', 'group-caption', 'Aplikasi'));
     const info = el('div', 'group glass');
     const fact = (k, v) => { const r = el('div', 'set-row'); const t = el('div', 'set-text'); t.append(el('b', '', k), el('span', '', v)); r.append(t); return r; };
-    info.append(fact('Versi', S.version || '0.3'), linkRow('Kode sumber', DEV.repo), fact('Teknologi', 'Rust, WebView2, dan TimesFM dari Google Research'), fact('Data', 'Riwayat, pengaturan, dan kunci API tersimpan di komputer ini saja'));
+    info.append(linkRow('Kode sumber', DEV.repo), fact('Teknologi', 'Rust, WebView2, dan TimesFM dari Google Research'), fact('Data', 'Riwayat, pengaturan, dan kunci API tersimpan di komputer ini saja'));
     inner.append(info);
+    inner.append(el('div', 'group-caption', 'Pembaruan'));
+    const upd = el('div', 'group glass'); upd.id = 'update-card'; inner.append(upd);
+    inner.append(el('p', 'group-note', 'RASI memeriksa rilis terbaru di GitHub, mengunduhnya di latar belakang, lalu memasangnya saat aplikasi ditutup. Data Anda tidak ikut berubah.'));
     inner.append(el('p', 'group-note', 'Hasil simulasi dan proyeksi adalah bahan pertimbangan, bukan kepastian. Periksa sumber dan gunakan penilaian manusia sebelum mengambil keputusan.'));
     page.replaceChildren(inner);
+    renderUpdateCard(); loadUpdate();
   }
 
   /* Home */
@@ -1838,6 +1905,7 @@
   window.addEventListener('load', async () => {
     await Promise.all([loadProviders(), loadHistory(), window.RASI.forecast ? window.RASI.forecast.load() : null]);
     S.loaded = true;
+    loadUpdate();
     const running = S.runs.find((r) => r.status === 'running');
     const last = localStorage.getItem('rasi-last');
     const lastPage = localStorage.getItem('rasi-page');

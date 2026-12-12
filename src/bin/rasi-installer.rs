@@ -29,7 +29,32 @@ fn install(dir: &Path, shortcuts: bool) -> Result<(), Box<dyn std::error::Error>
     Ok(())
 }
 
+/// Update mode, started by RASI itself: wait until the running app has closed,
+/// replace the program files (never `data/`), then optionally reopen RASI.
+fn update(args: &[String]) {
+    let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    let Some(dir) = value("--dir").map(std::path::PathBuf::from) else { return };
+    let launch = args.iter().any(|a| a == "--launch");
+    let exe = dir.join("RASI Bengkulu.exe");
+    if !exe.is_file() { message("Pembaruan dibatalkan: RASI Bengkulu tidak ditemukan di folder tujuan.", 0x10); return; }
+    // The old program file stays locked until RASI has fully closed.
+    let started = std::time::Instant::now();
+    let result = loop {
+        match install(&dir, false) {
+            Ok(()) => break Ok(()),
+            Err(e) if started.elapsed() < std::time::Duration::from_secs(120) => { let _ = e; std::thread::sleep(std::time::Duration::from_millis(700)); }
+            Err(e) => break Err(e),
+        }
+    };
+    match result {
+        Ok(()) => { if launch { let _ = Command::new(&exe).current_dir(&dir).spawn(); } }
+        Err(err) => { message(&format!("Pembaruan RASI Bengkulu gagal: {err}\n\nVersi lama tetap bisa dipakai. Anda juga bisa memasang installer terbaru secara manual."), 0x10); }
+    }
+}
+
 fn main() {
+    let args: Vec<String> = env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--update") { update(&args); return; }
     let test_dir = env::var_os("RASI_INSTALL_TEST_DIR");
     let dir = match &test_dir {
         Some(dir) => std::path::PathBuf::from(dir),

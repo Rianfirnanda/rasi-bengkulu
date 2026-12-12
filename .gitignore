@@ -6,5 +6,6 @@ target/
 data/
 node_modules/
 /RASI Bengkulu.exe
+/Civis Lab.exe
 *.WebView2/
 dist/

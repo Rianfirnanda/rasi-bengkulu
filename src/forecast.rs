@@ -109,7 +109,7 @@ pub struct Job { pub state: String, pub step: String, pub step_index: u8, pub lo
 pub type JobRef = Arc<Mutex<Job>>;
 
 pub fn base_dir() -> PathBuf {
- std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("data")).join("RASI")
+ std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("data")).join("RASI") // kept from the RASI era so the installed engine is reused
 }
 fn env_python() -> PathBuf { if cfg!(windows) { base_dir().join("timesfm-env").join("Scripts").join("python.exe") } else { base_dir().join("timesfm-env").join("bin").join("python") } }
 fn marker(model: &str) -> PathBuf { base_dir().join("timesfm-env").join(format!(".rasi-ready-{model}")) }

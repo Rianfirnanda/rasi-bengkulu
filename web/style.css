@@ -128,7 +128,7 @@ kbd { font: 500 10.5px/1 var(--font); padding: 3px 5px; border-radius: 5px; back
 .brand:hover { background: var(--fill); }
 .brand-logo { width: 34px; height: 34px; border-radius: 9px; box-shadow: 0 3px 10px rgba(22, 48, 107, .3); }
 .brand-text { display: flex; flex-direction: column; line-height: 1.05; }
-.brand-text b { font: 750 15px/1 var(--font-display); letter-spacing: .14em; }
+.brand-text b { font: 750 15px/1 var(--font-display); letter-spacing: .01em; }
 .brand-text span { font-size: 11px; color: var(--ink-3); letter-spacing: .04em; margin-top: 3px; }
 .side-new { width: 100%; height: 34px; justify-content: flex-start; padding: 0 10px; }
 .side-new span { flex: 1; text-align: left; }
@@ -717,6 +717,14 @@ kbd { font: 500 10.5px/1 var(--font); padding: 3px 5px; border-radius: 5px; back
 .prov-info span { font-size: 11.5px; color: var(--ink-3); }
 .prov-badge { font-size: 11px; font-weight: 650; padding: 2px 8px; border-radius: 7px; background: var(--fill); color: var(--ink-3); white-space: nowrap; }
 .prov-badge.ok { background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); }
+.engine-cfg { display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 0 0 12px 44px; }
+.engine-field { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 0; font-size: 12px; color: var(--ink-2); }
+.engine-field > span { flex: none; width: 44px; font-weight: 600; }
+.engine-field select, .engine-field input { flex: 1; min-width: 0; height: 30px; padding: 0 9px; border-radius: 8px; border: 0; background: var(--fill); color: var(--ink); font-size: 12.5px; outline: none; }
+.engine-field input { flex-basis: 100%; }
+.engine-field select:focus, .engine-field input:focus { box-shadow: 0 0 0 3px var(--accent-soft), inset 0 0 0 1px var(--accent); }
+.engine-field:has(input:not([hidden])) { flex-wrap: wrap; }
+.engine-field:has(input:not([hidden])) input { margin-left: 52px; }
 .sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .slider-field { display: flex; flex-direction: column; gap: 6px; }
 .slider-field > span { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }

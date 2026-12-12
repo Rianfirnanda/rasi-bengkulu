@@ -500,7 +500,7 @@
     if (!data.N.length) {
       let t = 'Belum ada graf', x = 'Mulai simulasi baru. Graf akan tumbuh di sini.';
       if (run && mode === 'knowledge') {
-        if (run.status === 'running' && run.stage === 'research') { t = 'Mencari konteks terbaru'; x = 'RASI sedang mengumpulkan berita dan sumber dari internet.'; }
+        if (run.status === 'running' && run.stage === 'research') { t = 'Mencari konteks terbaru'; x = 'Civis Lab sedang mengumpulkan berita dan sumber dari internet.'; }
         else if (run.status === 'running' && run.stage === 'graph') { t = 'AI sedang membaca bahan'; x = 'Tokoh, lembaga, tempat, dan hubungannya akan muncul di sini.'; }
         else if (!(run.entities || []).length && posts(run).length) { t = 'Simulasi versi lama'; x = 'Simulasi ini dibuat sebelum ada graf pengetahuan. Buka tab Jaringan untuk melihat interaksi agen.'; }
       } else if (run && mode === 'network') {
@@ -881,7 +881,7 @@
       q.append(d);
     }
     v.append(q);
-    if (run.status === 'running' && run.stage === 'research') { v.append(progressCard(run), waiting('Mencari konteks terbaru', run.provider === 'claude' ? 'Claude sedang menelusuri berita dan sumber resmi, lalu merangkumnya untuk para agen.' : 'RASI mengumpulkan berita terbaru dan Wikipedia, lalu AI merangkumnya untuk para agen.', true)); return v; }
+    if (run.status === 'running' && run.stage === 'research') { v.append(progressCard(run), waiting('Mencari konteks terbaru', run.provider === 'claude' ? 'Claude sedang menelusuri berita dan sumber resmi, lalu merangkumnya untuk para agen.' : 'Civis Lab mengumpulkan berita terbaru dan Wikipedia, lalu AI merangkumnya untuk para agen.', true)); return v; }
     if (run.research || (run.sources || []).length) v.append(researchCard(run));
     if (run.status === 'running' && run.stage === 'graph' && !(run.entities || []).length) { v.append(progressCard(run), waiting('Membaca bahan', 'AI sedang mencari tokoh, lembaga, tempat, kebijakan, dan hubungan di antaranya.', true)); return v; }
     const ents = run.entities || [];
@@ -1112,7 +1112,7 @@
     const blob = new Blob([text], { type });
     const a = el('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
-  const fileBase = (t) => `RASI ${clean(t).replace(/[\\/:*?"<>|]/g, '').slice(0, 80)}`;
+  const fileBase = (t) => `Civis Lab ${clean(t).replace(/[\\/:*?"<>|]/g, '').slice(0, 80)}`;
   const csvCell = (v) => { const x = String(v ?? ''); return /[",\n;]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
   function exportMenu(anchor, run) {
     const items = [
@@ -1135,7 +1135,7 @@
   function printReport(run) {
     const area = el('div', 'print-area');
     const h = el('header', 'print-head'); const logo = el('img'); logo.src = '/logo.svg'; logo.alt = '';
-    const ht = el('div'); ht.append(el('b', '', 'RASI Bengkulu'), el('span', '', `Laporan simulasi, ${formatDate(run.created_at, true)}`));
+    const ht = el('div'); ht.append(el('b', '', 'Civis Lab'), el('span', '', `Laporan simulasi, ${formatDate(run.created_at, true)}`));
     h.append(logo, ht);
     area.append(h, el('h1', '', run.title), el('p', 'print-q', run.question));
     area.append(renderMarkdown(run.report));
@@ -1251,7 +1251,7 @@
     $('#run-meta').textContent = run ? `${PROVIDER_NAME[run.provider] || run.provider}, ${formatDate(run.created_at)}` : '';
     $('#run-delete').hidden = !run || run.status === 'running';
     const ns = $('#nav-sim-state'); ns.textContent = run && run.status === 'running' ? `${run.progress || 0}%` : ''; ns.hidden = !ns.textContent;
-    document.title = run ? `${clean(run.title)}, RASI Bengkulu` : 'RASI Bengkulu';
+    document.title = run ? `${clean(run.title)}, Civis Lab` : 'Civis Lab';
   }
   function renderAll(opts = {}) {
     renderTop(); renderStepper(); renderWork(opts.keepScroll); renderViz();
@@ -1439,7 +1439,7 @@
     place: 'Bengkulu, Indonesia',
     portfolio: 'https://rianfirnanda.vercel.app',
     github: 'https://github.com/Rianfirnanda',
-    repo: 'https://github.com/Rianfirnanda/rasi-bengkulu'
+    repo: 'https://github.com/Rianfirnanda/civis-lab'
   };
   function linkRow(label, url, text) {
     const r = button('set-row link-row', [], () => openExternal(url));
@@ -1453,11 +1453,11 @@
       case 'checking': return 'Memeriksa versi terbaru di GitHub';
       case 'current': return `Sudah versi terbaru${u.checked_at ? `. Diperiksa ${u.checked_at}` : ''}`;
       case 'downloading': return `Mengunduh versi ${u.latest}, ${u.progress || 0}%`;
-      case 'ready': return `Versi ${u.latest} siap. Terpasang otomatis saat RASI ditutup, atau perbarui sekarang.`;
-      case 'installing': return 'Memasang pembaruan';
+      case 'ready': return u.error ? `Versi ${u.latest} siap, tetapi belum terpasang: ${u.error}` : `Versi ${u.latest} siap. Terpasang otomatis setelah simulasi yang berjalan selesai.`;
+      case 'installing': return `Memasang versi ${u.latest}. Civis Lab akan tertutup sebentar lalu terbuka lagi.`;
       case 'available': return `Versi ${u.latest} tersedia. Unduh installer dari halaman rilis.`;
       case 'error': return u.error || 'Pemeriksaan pembaruan gagal.';
-      default: return 'Pembaruan diperiksa otomatis setiap kali RASI dibuka';
+      default: return 'Pembaruan diperiksa otomatis setiap kali Civis Lab dibuka';
     }
   }
   async function loadUpdate() {
@@ -1465,9 +1465,10 @@
     const was = S.update && S.update.state;
     S.update = u; renderUpdatePill();
     if (S.page === 'about') renderUpdateCard();
-    if (u.state === 'ready' && was && was !== 'ready') toast(`Versi ${u.latest} siap dipasang.`, 'ok', 6000);
+    if (u.state === 'installing' && was !== 'installing') toast(`Memasang versi ${u.latest}. Civis Lab akan tertutup sebentar lalu terbuka lagi.`, 'ok', 12000);
     clearTimeout(S.updTimer);
-    S.updTimer = setTimeout(loadUpdate, u.state === 'checking' || u.state === 'downloading' ? 1500 : u.state === 'idle' ? 4000 : 60000);
+    const fast = ['checking', 'downloading', 'installing'].includes(u.state);
+    S.updTimer = setTimeout(loadUpdate, fast ? 1500 : u.state === 'idle' || u.state === 'ready' ? 4000 : 60000);
   }
   async function checkUpdate() {
     try { S.update = await api('/api/update/check', { method: 'POST' }); } catch (e) { toast(e.message, 'bad'); }
@@ -1476,9 +1477,9 @@
   }
   async function applyUpdate() {
     const u = S.update || {};
-    const ok = await askConfirm({ title: `Perbarui ke versi ${u.latest}?`, text: 'RASI akan tertutup sebentar lalu terbuka lagi. Riwayat, pengaturan, dan kunci API tetap tersimpan.', ok: 'Perbarui', danger: false });
+    const ok = await askConfirm({ title: `Perbarui ke versi ${u.latest}?`, text: 'Civis Lab akan tertutup sebentar lalu terbuka lagi. Riwayat, pengaturan, dan kunci API tetap tersimpan.', ok: 'Perbarui', danger: false });
     if (!ok) return;
-    try { await api('/api/update/apply', { method: 'POST' }); toast('Memasang pembaruan. RASI akan terbuka lagi.', 'ok', 10000); S.update = { ...u, state: 'installing' }; renderUpdatePill(); renderUpdateCard(); }
+    try { await api('/api/update/apply', { method: 'POST' }); toast('Memasang pembaruan. Civis Lab akan terbuka lagi.', 'ok', 10000); S.update = { ...u, state: 'installing' }; renderUpdatePill(); renderUpdateCard(); }
     catch (e) { toast(e.message, 'bad', 6000); }
   }
   function renderUpdatePill() {
@@ -1515,7 +1516,7 @@
     const inner = el('div', 'page-inner narrow about');
     const app = el('header', 'about-app');
     const logo = el('img', 'about-logo'); logo.src = '/logo.svg'; logo.alt = '';
-    const at = el('div'); at.append(el('h1', '', 'RASI Bengkulu'), el('p', 'about-ver', `Versi ${S.version || '0.3'}`), el('p', '', 'Ruang simulasi kebijakan dengan banyak agen AI, riset isu terbaru dari internet, dan proyeksi data angka dengan TimesFM. Dibuat agar mudah dipakai pemangku kebijakan dan peneliti.'));
+    const at = el('div'); at.append(el('h1', '', 'Civis Lab'), el('p', 'about-ver', `Versi ${S.version || '0.3'}`), el('p', '', 'Ruang simulasi kebijakan dengan banyak agen AI, riset isu terbaru dari internet, dan proyeksi data angka dengan TimesFM. Dibuat agar mudah dipakai pemangku kebijakan dan peneliti.'));
     app.append(logo, at); inner.append(app);
 
     inner.append(el('div', 'group-caption', 'Pengembang'));
@@ -1535,11 +1536,11 @@
     inner.append(el('div', 'group-caption', 'Aplikasi'));
     const info = el('div', 'group glass');
     const fact = (k, v) => { const r = el('div', 'set-row'); const t = el('div', 'set-text'); t.append(el('b', '', k), el('span', '', v)); r.append(t); return r; };
-    info.append(linkRow('Kode sumber', DEV.repo), fact('Teknologi', 'Rust, WebView2, dan TimesFM dari Google Research'), fact('Data', 'Riwayat, pengaturan, dan kunci API tersimpan di komputer ini saja'));
+    info.append(fact('Nama', 'Civis dari bahasa Latin, artinya warga. Lab berarti laboratorium. Civis Lab adalah laboratorium warga untuk menguji kebijakan sebelum diterapkan. Sebelumnya bernama RASI Bengkulu.'), linkRow('Kode sumber', DEV.repo), fact('Teknologi', 'Rust, WebView2, dan TimesFM dari Google Research'), fact('Data', 'Riwayat, pengaturan, dan kunci API tersimpan di komputer ini saja'));
     inner.append(info);
     inner.append(el('div', 'group-caption', 'Pembaruan'));
     const upd = el('div', 'group glass'); upd.id = 'update-card'; inner.append(upd);
-    inner.append(el('p', 'group-note', 'RASI memeriksa rilis terbaru di GitHub, mengunduhnya di latar belakang, lalu memasangnya saat aplikasi ditutup. Data Anda tidak ikut berubah.'));
+    inner.append(el('p', 'group-note', 'Civis Lab memeriksa rilis terbaru di GitHub, mengunduhnya di latar belakang, lalu langsung memasangnya saat tidak ada simulasi berjalan. Aplikasi tertutup beberapa detik lalu terbuka lagi. Data Anda tidak ikut berubah.'));
     inner.append(el('p', 'group-note', 'Hasil simulasi dan proyeksi adalah bahan pertimbangan, bukan kepastian. Periksa sumber dan gunakan penilaian manusia sebelum mengambil keputusan.'));
     page.replaceChildren(inner);
     renderUpdateCard(); loadUpdate();
@@ -1562,7 +1563,7 @@
     const focused = document.activeElement && document.activeElement.id === 'home-ask';
     const inner = el('div', 'page-inner');
     const hero = el('header', 'home-hero');
-    hero.append(el('span', 'eyebrow', greeting()), el('h1', '', 'Apa yang ingin Anda pahami hari ini?'), el('p', '', 'Tanyakan isu terbaru atau rencana kebijakan. Agen AI dengan beragam kepentingan akan membahasnya, lalu RASI menyusun laporan prediksi lengkap dengan sumbernya.'));
+    hero.append(el('span', 'eyebrow', greeting()), el('h1', '', 'Apa yang ingin Anda pahami hari ini?'), el('p', '', 'Tanyakan isu terbaru atau rencana kebijakan. Agen AI dengan beragam kepentingan akan membahasnya, lalu Civis Lab menyusun laporan prediksi lengkap dengan sumbernya.'));
     inner.append(hero);
     const ask = el('form', 'ask glass');
     const ta = el('textarea'); ta.id = 'home-ask'; ta.rows = 2; ta.maxLength = 2000; ta.value = S.homeQuery;
@@ -1583,7 +1584,7 @@
     const tiles = el('div', 'tiles');
     tiles.append(tile('Simulasi kebijakan', 'Uji rancangan kebijakan dengan dokumen Anda sendiri.', 'sim', () => openSetup({ web: false })));
     tiles.append(tile('Proyeksi data', 'Unggah tabel Excel, lihat perkiraan angka ke depan dengan TimesFM.', 'fc', () => go('forecast', { create: true })));
-    tiles.append(tile('Panduan', 'Cara membaca hasil, batasan, dan tips memakai RASI.', 'help', () => go('help')));
+    tiles.append(tile('Panduan', 'Cara membaca hasil, batasan, dan tips memakai Civis Lab.', 'help', () => go('help')));
     inner.append(tiles);
     inner.append(simTable());
     if (window.RASI.forecast) inner.append(window.RASI.forecast.table());
@@ -1795,14 +1796,57 @@
   /* Settings page                                                       */
   /* ------------------------------------------------------------------ */
   const sres = $('#settings-result');
+  /* Model and effort per CLI engine. Empty values keep the engine's own default. */
+  const ENGINE_OPTS = {
+    claude: {
+      models: [['', 'Bawaan Claude Code'], ['fable', 'Fable, paling cerdas'], ['opus', 'Opus, sangat cerdas'], ['sonnet', 'Sonnet, seimbang'], ['haiku', 'Haiku, cepat dan hemat']],
+      efforts: [['', 'Bawaan'], ['low', 'Rendah'], ['medium', 'Sedang'], ['high', 'Tinggi'], ['xhigh', 'Sangat tinggi'], ['max', 'Maksimal']]
+    },
+    codex: {
+      models: [['', 'Bawaan Codex']],
+      efforts: [['', 'Bawaan'], ['low', 'Rendah'], ['medium', 'Sedang'], ['high', 'Tinggi']]
+    }
+  };
+  const OTHER = '__lain';
+  function engineConfig(p) {
+    const opts = ENGINE_OPTS[p.id]; const cur = p.engine || {};
+    const wrap = el('div', 'engine-cfg');
+    const known = opts.models.some(([v]) => v === (cur.model || ''));
+    const model = el('select'); model.setAttribute('aria-label', 'Model');
+    opts.models.concat([[OTHER, 'Lainnya, ketik nama model']]).forEach(([v, l]) => { const o = el('option', '', l); o.value = v; model.append(o); });
+    model.value = known ? (cur.model || '') : OTHER;
+    const custom = el('input'); custom.placeholder = p.id === 'claude' ? 'contoh: claude-opus-5-5' : 'nama model Codex'; custom.spellcheck = false; custom.autocomplete = 'off';
+    custom.value = known ? '' : (cur.model || ''); custom.hidden = model.value !== OTHER; custom.setAttribute('aria-label', 'Nama model');
+    const effort = el('select'); effort.setAttribute('aria-label', 'Effort');
+    opts.efforts.forEach(([v, l]) => { const o = el('option', '', l); o.value = v; effort.append(o); });
+    effort.value = cur.effort || '';
+    const save = async () => {
+      const m = model.value === OTHER ? custom.value.trim() : model.value;
+      if (model.value === OTHER && !m) return;
+      try {
+        await api('/api/settings/engine', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: p.id, model: m, effort: effort.value }) });
+        toast(`Pengaturan ${p.id === 'claude' ? 'Claude' : 'ChatGPT'} disimpan.`, 'ok'); loadProviders();
+      } catch (e) { toast(e.message, 'bad'); }
+    };
+    model.addEventListener('change', () => { custom.hidden = model.value !== OTHER; if (model.value === OTHER) custom.focus(); else save(); });
+    custom.addEventListener('change', save);
+    effort.addEventListener('change', save);
+    const f1 = el('label', 'engine-field'); f1.append(el('span', '', 'Model'), model, custom);
+    const f2 = el('label', 'engine-field'); f2.append(el('span', '', 'Effort'), effort);
+    wrap.append(f1, f2);
+    return wrap;
+  }
   function renderProviderStatus() {
-    const box = $('#provider-status'); if (!box) return; box.replaceChildren();
+    const box = $('#provider-status'); if (!box) return;
+    if (box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    box.replaceChildren();
     S.providers.forEach((p) => {
       const r = el('div', 'set-row');
       const logo = el('span', `prov-logo p-${p.id}`, p.id === 'claude' ? 'C' : p.id === 'codex' ? 'G' : 'API');
       const info = el('span', 'prov-info'); info.append(el('b', '', p.label), el('span', '', p.detail));
       r.append(logo, info, el('span', `prov-badge ${p.available ? 'ok' : ''}`, p.available ? 'Siap' : 'Belum siap'));
       box.append(r);
+      if (p.available && ENGINE_OPTS[p.id]) box.append(engineConfig(p));
     });
   }
   function renderPresets() {

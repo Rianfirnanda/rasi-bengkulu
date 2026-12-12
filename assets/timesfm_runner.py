@@ -1,4 +1,4 @@
-"""RASI Bengkulu: TimesFM runner.
+"""Civis Lab: TimesFM runner.
 
 Reads one JSON request from stdin and writes one JSON response to stdout.
 Request:  {"mode": "forecast"|"warmup", "model": "2.5"|"3.0", "series": [[...], ...], "horizon": 12}
@@ -86,7 +86,7 @@ def main():
             sys.stdout = sys.stderr
         result = run_30(req) if req.get("model") == "3.0" else run_25(req)
         out(result)
-    except Exception as exc:  # report every failure as JSON so RASI can explain it
+    except Exception as exc:  # report every failure as JSON so the app can explain it
         out({"ok": False, "error": f"{type(exc).__name__}: {exc}"})
         sys.exit(1)
 

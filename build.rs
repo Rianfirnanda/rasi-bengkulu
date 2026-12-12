@@ -4,8 +4,8 @@ fn main() {
     {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/rasi.ico");
-        res.set("ProductName", "RASI Bengkulu");
-        res.set("FileDescription", "RASI Bengkulu");
+        res.set("ProductName", "Civis Lab");
+        res.set("FileDescription", "Civis Lab");
         let _ = res.compile();
     }
 }

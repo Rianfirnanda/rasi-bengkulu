@@ -45,13 +45,13 @@ pub fn query_from(title: &str, question: &str) -> String {
 }
 pub async fn news(client: &reqwest::Client, query: &str, limit: usize) -> Vec<Source> {
  let url = format!("https://news.google.com/rss/search?q={}&hl=id&gl=ID&ceid=ID:id", enc(query));
- let Ok(r) = client.get(url).header("User-Agent", "Mozilla/5.0 RASI-Bengkulu").send().await else { return vec![] };
+ let Ok(r) = client.get(url).header("User-Agent", "Mozilla/5.0 Civis-Lab").send().await else { return vec![] };
  let Ok(text) = r.text().await else { return vec![] };
  parse_rss(&text, limit)
 }
 pub async fn wikipedia(client: &reqwest::Client, query: &str, limit: usize) -> Vec<Source> {
  let url = format!("https://id.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch={}&gsrlimit={limit}&prop=extracts&exintro=1&explaintext=1&exchars=700&format=json&utf8=1", enc(query));
- let Ok(r) = client.get(url).header("User-Agent", "RASI-Bengkulu/0.3 (aplikasi desktop)").send().await else { return vec![] };
+ let Ok(r) = client.get(url).header("User-Agent", concat!("Civis-Lab/", env!("CARGO_PKG_VERSION"), " (aplikasi desktop)")).send().await else { return vec![] };
  let Ok(v) = r.json::<Value>().await else { return vec![] };
  let mut out: Vec<(i64, Source)> = v["query"]["pages"].as_object().map(|pages| pages.values().filter_map(|p| {
   let title = p["title"].as_str()?.to_string();

@@ -2,7 +2,7 @@
 //!
 //! The app checks the latest release, downloads the installer in the
 //! background and verifies it. The installer then runs in update mode either
-//! when the user asks for it or quietly when RASI is closed. Simulation data
+//! right away when the app is idle, or when the user asks for it. Simulation data
 //! lives in `data/` and is never touched by the installer.
 
 use serde::Serialize;
@@ -10,10 +10,14 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{path::PathBuf, sync::{LazyLock, Mutex}, time::Duration};
 
-const REPO: &str = "Rianfirnanda/rasi-bengkulu";
-const ASSET: &str = "RASI-Bengkulu-Setup.exe";
+const REPO: &str = "Rianfirnanda/civis-lab";
+const ASSET: &str = "Civis-Lab-Setup.exe";
+/// Name used up to 0.3.x. Releases keep a copy so old installs can still update.
+const LEGACY_ASSET: &str = "RASI-Bengkulu-Setup.exe";
+const PREFIX: &str = "Civis-Lab-Setup-";
+const LEGACY_PREFIX: &str = "RASI-Bengkulu-Setup-";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
-const INSTALLED_NAME: &str = "RASI Bengkulu.exe";
+const INSTALLED_NAMES: &[&str] = &["Civis Lab.exe", "RASI Bengkulu.exe"];
 
 #[derive(Clone, Default, Serialize)]
 pub struct State {
@@ -48,31 +52,72 @@ pub fn newer(latest: &str, current: &str) -> bool {
 
 fn exe_dir() -> Option<PathBuf> { std::env::current_exe().ok()?.parent().map(PathBuf::from) }
 fn installable() -> bool {
- cfg!(windows) && std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case(INSTALLED_NAME))).unwrap_or(false)
+ cfg!(windows) && std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| { let n = n.to_string_lossy(); INSTALLED_NAMES.iter().any(|x| n.eq_ignore_ascii_case(x)) })).unwrap_or(false)
 }
 fn update_dir() -> PathBuf { PathBuf::from("data").join("update") }
 
 fn sha256_hex(bytes: &[u8]) -> String { Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect() }
 
+/// Remove what a RASI Bengkulu installation left behind after it was moved to
+/// the new name. Only runs when the old program file is gone.
+fn tidy_old_install() {
+ let Some(dir) = exe_dir() else { return };
+ if !dir.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("Civis Lab")) { return; }
+ let Some(old) = dir.parent().map(|p| p.join("RASI Bengkulu")) else { return };
+ if !old.is_dir() || old.join("RASI Bengkulu.exe").exists() { return; }
+ // Delete only when every data file (downloaded installers aside) already exists in the new folder.
+ fn all_moved(from: &std::path::Path, to: &std::path::Path) -> bool {
+  let Ok(entries) = std::fs::read_dir(from) else { return true };
+  entries.flatten().all(|e| {
+   let (f, t) = (e.path(), to.join(e.file_name()));
+   if f.is_dir() { e.file_name() == "update" || all_moved(&f, &t) } else { t.exists() }
+  })
+ }
+ if all_moved(&old.join("data"), &dir.join("data")) { let _ = std::fs::remove_dir_all(old); }
+}
+
 /// Remove installers of versions that are already installed.
 fn tidy() {
+ tidy_old_install();
  let Ok(entries) = std::fs::read_dir(update_dir()) else { return };
  for e in entries.flatten() {
   let name = e.file_name().to_string_lossy().to_string();
-  let ver = name.trim_start_matches("RASI-Bengkulu-Setup-").trim_end_matches(".exe").trim_end_matches(".part");
+  let ver = name.trim_start_matches(PREFIX).trim_start_matches(LEGACY_PREFIX).trim_end_matches(".exe").trim_end_matches(".part");
   if name.ends_with(".part") || !newer(ver, CURRENT) { let _ = std::fs::remove_file(e.path()); }
  }
 }
 
-pub fn spawn_loop() {
- tokio::spawn(async {
+/// Check at start and every 6 hours. A downloaded update is installed right
+/// away as soon as `busy` reports that no simulation or setup is running.
+pub fn spawn_loop(busy: impl Fn() -> bool + Send + Sync + 'static) {
+ tokio::spawn(async move {
   tidy();
   tokio::time::sleep(Duration::from_secs(8)).await;
+  let mut last: Option<std::time::Instant> = None;
   loop {
-   check().await;
-   tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+   if last.is_none_or(|t| t.elapsed() >= Duration::from_secs(6 * 3600)) { check().await; last = Some(std::time::Instant::now()); }
+   if snapshot().state == "ready" && !busy() { install_now(&busy).await; }
+   tokio::time::sleep(Duration::from_secs(30)).await;
   }
  });
+}
+
+/// Install a ready update and restart. Each version is tried automatically
+/// only once, so a failing installer can never cause a restart loop; after
+/// that the user can still press Perbarui.
+async fn install_now(busy: &(impl Fn() -> bool + Send + Sync)) {
+ let latest = snapshot().latest;
+ let marker = update_dir().join(format!("{PREFIX}{latest}.auto"));
+ if marker.exists() { return; }
+ // Give the page a few seconds to tell the user before the window closes.
+ set(|s| s.state = "installing".into());
+ tokio::time::sleep(Duration::from_secs(8)).await;
+ if busy() { set(|s| s.state = "ready".into()); return; }
+ let _ = std::fs::write(&marker, CURRENT);
+ match apply(true) {
+  Ok(()) => { tokio::time::sleep(Duration::from_millis(600)).await; std::process::exit(0); }
+  Err(e) => set(|s| { s.state = "ready".into(); s.error = e; }),
+ }
 }
 
 /// Check GitHub for a newer release and download it when this copy can update itself.
@@ -88,7 +133,7 @@ pub async fn check() {
 }
 
 async fn check_inner() -> Result<(), String> {
- let client = reqwest::Client::builder().timeout(Duration::from_secs(600)).user_agent(format!("RASI-Bengkulu/{CURRENT}")).build().map_err(|e| e.to_string())?;
+ let client = reqwest::Client::builder().timeout(Duration::from_secs(600)).user_agent(format!("Civis-Lab/{CURRENT}")).build().map_err(|e| e.to_string())?;
  let res = client.get(format!("https://api.github.com/repos/{REPO}/releases/latest")).header("Accept", "application/vnd.github+json").send().await
   .map_err(|_| "Tidak dapat menghubungi GitHub. Periksa koneksi internet.".to_string())?;
  if res.status().as_u16() == 404 { set(|s| s.state = "current".into()); return Ok(()); }
@@ -100,7 +145,8 @@ async fn check_inner() -> Result<(), String> {
  let page = rel["html_url"].as_str().unwrap_or_default().to_string();
  set(|s| { s.latest = latest.clone(); s.notes = notes; s.page = page; });
  if latest.is_empty() || !newer(&latest, CURRENT) { set(|s| s.state = "current".into()); return Ok(()); }
- let asset = rel["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(ASSET)).cloned());
+ let find = |name: &str| rel["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(name)).cloned());
+ let asset = find(ASSET).or_else(|| find(LEGACY_ASSET));
  let Some(asset) = asset else { set(|s| s.state = "available".into()); return Ok(()); };
  if !installable() { set(|s| s.state = "available".into()); return Ok(()); }
 
@@ -109,7 +155,7 @@ async fn check_inner() -> Result<(), String> {
  let digest = asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(str::to_lowercase);
  let dir = update_dir();
  std::fs::create_dir_all(&dir).map_err(|_| "Folder pembaruan tidak dapat dibuat.".to_string())?;
- let file = dir.join(format!("RASI-Bengkulu-Setup-{latest}.exe"));
+ let file = dir.join(format!("{PREFIX}{latest}.exe"));
  let verify = |bytes: &[u8]| -> bool { (size == 0 || bytes.len() as u64 == size) && digest.as_ref().is_none_or(|d| *d == sha256_hex(bytes)) };
 
  if std::fs::read(&file).is_ok_and(|b| verify(&b)) {
@@ -133,11 +179,11 @@ async fn check_inner() -> Result<(), String> {
  Ok(())
 }
 
-/// Start the downloaded installer in update mode. With `launch` RASI is
+/// Start the downloaded installer in update mode. With `launch` the app is
 /// reopened afterwards; without it the update is applied quietly on exit.
 pub fn apply(launch: bool) -> Result<(), String> {
  let s = snapshot();
- let file = s.file.filter(|f| s.state == "ready" && f.is_file()).ok_or("Belum ada pembaruan yang siap dipasang.")?;
+ let file = s.file.filter(|f| (s.state == "ready" || s.state == "installing") && f.is_file()).ok_or("Belum ada pembaruan yang siap dipasang.")?;
  let dir = exe_dir().ok_or("Folder aplikasi tidak ditemukan.")?;
  let mut cmd = std::process::Command::new(&file);
  cmd.arg("--update").arg("--dir").arg(&dir);

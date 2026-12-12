@@ -18,7 +18,7 @@ jobs:
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.TAG }}
 
@@ -36,17 +36,19 @@ jobs:
         run: cargo test --release
 
       - name: Bangun aplikasi
-        run: cargo build --release --bin rasi-bengkulu
+        run: cargo build --release --bin civis-lab
 
       - name: Bangun installer
-        run: cargo build --release --features installer --bin rasi-installer
+        run: cargo build --release --features installer --bin civis-installer
 
       - name: Siapkan berkas
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/release/rasi-installer.exe dist/RASI-Bengkulu-Setup.exe
-          Get-FileHash dist/RASI-Bengkulu-Setup.exe -Algorithm SHA256 | Format-List
+          Copy-Item target/release/civis-installer.exe dist/Civis-Lab-Setup.exe
+          # Same installer under the old name, so RASI Bengkulu 0.3.x can still update itself.
+          Copy-Item target/release/civis-installer.exe dist/RASI-Bengkulu-Setup.exe
+          Get-FileHash dist/*.exe -Algorithm SHA256 | Format-List
 
       - name: Terbitkan rilis
         shell: pwsh
@@ -56,9 +58,9 @@ jobs:
           $notes = "docs/rilis/$env:TAG.md"
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:TAG dist/RASI-Bengkulu-Setup.exe --clobber
+            gh release upload $env:TAG dist/Civis-Lab-Setup.exe dist/RASI-Bengkulu-Setup.exe --clobber
           } elseif (Test-Path $notes) {
-            gh release create $env:TAG dist/RASI-Bengkulu-Setup.exe --title "RASI Bengkulu $env:TAG" --notes-file $notes
+            gh release create $env:TAG dist/Civis-Lab-Setup.exe dist/RASI-Bengkulu-Setup.exe --title "Civis Lab $env:TAG" --notes-file $notes
           } else {
-            gh release create $env:TAG dist/RASI-Bengkulu-Setup.exe --title "RASI Bengkulu $env:TAG" --generate-notes
+            gh release create $env:TAG dist/Civis-Lab-Setup.exe dist/RASI-Bengkulu-Setup.exe --title "Civis Lab $env:TAG" --generate-notes
           }

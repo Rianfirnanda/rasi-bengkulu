@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RASI Bengkulu</title>
+  <title>Civis Lab</title>
   <link rel="icon" href="/logo.svg">
-  <link rel="stylesheet" href="/style.css?v=g6">
+  <link rel="stylesheet" href="/style.css?v=g8">
   <script>
     try {
       const pref = localStorage.getItem('rasi-theme') || 'auto';
@@ -20,7 +20,7 @@
   <aside class="sidebar glass" aria-label="Navigasi utama">
     <button class="brand" id="brand" type="button" title="Beranda">
       <img class="brand-logo" src="/logo.svg" alt="">
-      <span class="brand-text"><b>RASI</b><span>Bengkulu</span></span>
+      <span class="brand-text"><b>Civis</b><span>Lab</span></span>
     </button>
     <button id="new-simulation" class="btn btn-primary side-new" type="button">
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Simulasi baru</span><kbd>Ctrl N</kbd>
@@ -131,7 +131,7 @@
 
         <div class="group-caption">Mesin AI</div>
         <div class="group glass" id="provider-status"></div>
-        <p class="group-note">Claude memakai langganan Claude Pro atau Max lewat Claude Code. ChatGPT memakai langganan Plus atau Pro lewat Codex CLI. Masuk sekali di aplikasi masing-masing, RASI akan mendeteksinya.</p>
+        <p class="group-note">Claude memakai langganan Claude Pro atau Max lewat Claude Code. ChatGPT memakai langganan Plus atau Pro lewat Codex CLI. Masuk sekali di aplikasi masing-masing, Civis Lab akan mendeteksinya. Effort lebih tinggi membuat jawaban lebih matang, tetapi lebih lama dan lebih cepat menghabiskan kuota.</p>
 
         <div class="group-caption">API kustom</div>
         <form id="settings-form" class="group glass form-group" novalidate>
@@ -153,7 +153,7 @@
 
         <div class="group-caption">Mesin proyeksi TimesFM</div>
         <div class="group glass" id="engine-card"></div>
-        <p class="group-note">TimesFM adalah model fondasi deret waktu dari Google Research. RASI memasangnya di lingkungan Python terpisah dalam folder aplikasi Anda. Tanpa TimesFM, proyeksi tetap bisa dibuat dengan metode statistik Holt-Winters.</p>
+        <p class="group-note">TimesFM adalah model fondasi deret waktu dari Google Research. Civis Lab memasangnya di lingkungan Python terpisah dalam folder aplikasi Anda. Tanpa TimesFM, proyeksi tetap bisa dibuat dengan metode statistik Holt-Winters.</p>
       </div>
     </section>
 
@@ -163,11 +163,11 @@
     <!-- Panduan -->
     <section class="page page-scroll" id="page-help" data-page="help" hidden>
       <div class="page-inner narrow help">
-        <header class="page-head"><div><h1>Panduan</h1><p>RASI membantu pemangku kebijakan dan peneliti menguji sebuah isu sebelum terjadi di dunia nyata: lewat diskusi agen AI dan proyeksi data angka.</p></div></header>
+        <header class="page-head"><div><h1>Panduan</h1><p>Civis Lab membantu pemangku kebijakan dan peneliti menguji sebuah isu sebelum terjadi di dunia nyata: lewat diskusi agen AI dan proyeksi data angka.</p></div></header>
 
         <div class="group-caption">Bertanya tentang isu terbaru</div>
         <div class="group glass prose">
-          <p>Tulis pertanyaan di Beranda, misalnya <b>"Apa dampak pergantian wakil presiden bagi daerah?"</b>. Bila <b>Cari konteks dari internet</b> aktif, RASI lebih dulu mengumpulkan berita terbaru dan artikel Wikipedia berbahasa Indonesia. Dengan Claude, AI juga menelusuri web sendiri. Ringkasan dan daftar sumber menjadi bahan diskusi semua agen, dan laporan akhir merujuk sumber dengan tanda seperti [S1].</p>
+          <p>Tulis pertanyaan di Beranda, misalnya <b>"Apa dampak pergantian wakil presiden bagi daerah?"</b>. Bila <b>Cari konteks dari internet</b> aktif, Civis Lab lebih dulu mengumpulkan berita terbaru dan artikel Wikipedia berbahasa Indonesia. Dengan Claude, AI juga menelusuri web sendiri. Ringkasan dan daftar sumber menjadi bahan diskusi semua agen, dan laporan akhir merujuk sumber dengan tanda seperti [S1].</p>
           <p>Periksa selalu sumber aslinya. Berita bisa keliru atau berubah, dan AI bisa salah meringkas.</p>
         </div>
 
@@ -182,7 +182,7 @@
 
         <div class="group-caption">Proyeksi data</div>
         <div class="group glass prose">
-          <p>Unggah tabel Excel atau CSV berisi kolom tanggal dan kolom angka, misalnya inflasi bulanan atau produksi padi per triwulan. RASI mendeteksi frekuensi data, lalu memproyeksikan beberapa periode ke depan beserta rentang ketidakpastian 80 persen.</p>
+          <p>Unggah tabel Excel atau CSV berisi kolom tanggal dan kolom angka, misalnya inflasi bulanan atau produksi padi per triwulan. Civis Lab mendeteksi frekuensi data, lalu memproyeksikan beberapa periode ke depan beserta rentang ketidakpastian 80 persen.</p>
           <p><b>Uji akurasi</b> menyembunyikan beberapa periode terakhir, memproyeksikannya, lalu membandingkan dengan angka sebenarnya. Angka MAPE menunjukkan rata-rata meleset dalam persen. Semakin kecil, semakin baik.</p>
           <p>Hasil proyeksi bisa dijelaskan dalam bahasa sederhana oleh AI, atau dilampirkan ke simulasi agar agen membahas dampaknya.</p>
         </div>
@@ -190,7 +190,7 @@
         <div class="group-caption">Batasan dan lisensi</div>
         <div class="group glass prose">
           <p>Hasil simulasi adalah gambaran kemungkinan, bukan survei atau kepastian. Proyeksi adalah perkiraan statistik dari pola masa lalu dan tidak mengetahui kejadian baru.</p>
-          <p>TimesFM 2.5 berlisensi Apache 2.0. Bobot TimesFM 3.0 berlisensi non-komersial, khusus riset, sehingga RASI menandainya terpisah.</p>
+          <p>TimesFM 2.5 berlisensi Apache 2.0. Bobot TimesFM 3.0 berlisensi non-komersial, khusus riset, sehingga Civis Lab menandainya terpisah.</p>
         </div>
       </div>
     </section>
@@ -274,7 +274,7 @@
   </dialog>
 
   <div id="toast" class="toast" role="status" hidden></div>
-  <script src="/app.js?v=g6"></script>
-  <script src="/forecast.js?v=g6"></script>
+  <script src="/app.js?v=g8"></script>
+  <script src="/forecast.js?v=g8"></script>
 </body>
 </html>

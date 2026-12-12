@@ -1,5 +1,5 @@
 #![windows_subsystem = "windows"]
-//! RASI Bengkulu: a desktop social-simulation engine.
+//! Civis Lab (formerly RASI Bengkulu): a desktop social-simulation engine.
 //!
 //! Pipeline per simulation:
 //!   1. Knowledge graph: entities and relations are extracted from the material.
@@ -150,7 +150,7 @@ fn claude_executable() -> Option<PathBuf> {
  None
 }
 fn claude_subscription_env(cmd: &mut tokio::process::Command) -> &mut tokio::process::Command {
- let selected = std::env::var_os("RASI_CLAUDE_CONFIG_DIR").filter(|value| !value.is_empty())
+ let selected = std::env::var_os("CIVIS_CLAUDE_CONFIG_DIR").or_else(|| std::env::var_os("RASI_CLAUDE_CONFIG_DIR")).filter(|value| !value.is_empty())
   .or_else(|| std::fs::read_to_string("data/claude-profile.txt").ok()
    .map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).map(Into::into));
  if let Some(directory) = selected { cmd.env("CLAUDE_CONFIG_DIR", directory); }
@@ -158,6 +158,21 @@ fn claude_subscription_env(cmd: &mut tokio::process::Command) -> &mut tokio::pro
   .env_remove("CLAUDE_CODE_USE_BEDROCK").env_remove("CLAUDE_CODE_USE_VERTEX").env_remove("CLAUDE_CODE_USE_FOUNDRY")
 }
 fn settings_path() -> PathBuf { PathBuf::from("data/settings.json") }
+fn read_settings() -> Value { std::fs::read(settings_path()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(Value::is_object).unwrap_or_else(|| json!({})) }
+fn write_settings(v: &Value) -> std::io::Result<()> { std::fs::create_dir_all("data")?; std::fs::write(settings_path(), serde_json::to_vec_pretty(v).unwrap_or_default()) }
+/// Model and effort chosen for a CLI engine. Empty means the engine's own default.
+#[derive(Serialize, Deserialize, Clone, Default)]
+struct Engine { #[serde(default)] model: String, #[serde(default)] effort: String }
+fn load_engine(id: &str) -> Engine { serde_json::from_value(read_settings()["engines"][id].clone()).unwrap_or_default() }
+const CLAUDE_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+const CODEX_EFFORTS: &[&str] = &["low", "medium", "high"];
+fn valid_model(m: &str) -> bool { m.len() <= 80 && m.chars().all(|c| c.is_ascii_alphanumeric() || "._:-[]/".contains(c)) }
+fn effort_label(e: &str) -> &'static str { match e { "low" => "rendah", "medium" => "sedang", "high" => "tinggi", "xhigh" => "sangat tinggi", "max" => "maksimal", _ => "bawaan" } }
+fn engine_summary(id: &str) -> String {
+ let e = load_engine(id);
+ if e.model.is_empty() && e.effort.is_empty() { return String::new(); }
+ format!(" Model {}, effort {}.", if e.model.is_empty() { "bawaan" } else { &e.model }, effort_label(&e.effort))
+}
 fn load_custom() -> Custom {
  let mut c: Custom = std::fs::read(settings_path()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok())
   .and_then(|v| serde_json::from_value(v["custom"].clone()).ok()).unwrap_or_default();
@@ -212,6 +227,9 @@ async fn call_ai_ext(app: &App, provider: &str, prompt: &str, web: bool) -> Resu
   #[cfg(windows)] cmd.creation_flags(NO_WINDOW);
   claude_subscription_env(&mut cmd);
   let tools = if web { "WebSearch,WebFetch" } else { "" };
+  let pref = load_engine("claude");
+  if !pref.model.is_empty() { cmd.args(["--model", &pref.model]); }
+  if !pref.effort.is_empty() { cmd.args(["--effort", &pref.effort]); }
   cmd.args(["--print", "--output-format", "json", "--tools", tools, "--allowedTools", tools, "--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"])
    .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
   let mut child = cmd.spawn().map_err(|e| format!("Claude Code tidak dapat dijalankan ({e}). Periksa instalasi."))?;
@@ -228,7 +246,11 @@ async fn call_ai_ext(app: &App, provider: &str, prompt: &str, web: bool) -> Resu
  let codex = codex_executable().ok_or("Codex CLI belum ditemukan.")?;
  let mut cmd = tokio::process::Command::new(&codex);
  #[cfg(windows)] cmd.creation_flags(NO_WINDOW);
- cmd.args(["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--sandbox", "read-only", "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps", "--disable", "browser_use", "--disable", "plugins", "--disable", "hooks", "--disable", "multi_agent_v2", "-"])
+ let pref = load_engine("codex");
+ cmd.arg("exec");
+ if !pref.model.is_empty() { cmd.args(["-m", &pref.model]); }
+ if !pref.effort.is_empty() { cmd.args(["-c", &format!("model_reasoning_effort={}", pref.effort)]); }
+ cmd.args(["--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--sandbox", "read-only", "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps", "--disable", "browser_use", "--disable", "plugins", "--disable", "hooks", "--disable", "multi_agent_v2", "-"])
   .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
  let mut child = cmd.spawn().map_err(|e| format!("Codex ditemukan di {} tetapi tidak dapat dijalankan ({e}). Pasang ulang Codex CLI.", codex.display()))?;
  if let Some(mut stdin) = child.stdin.take() { stdin.write_all(full.as_bytes()).await.map_err(|_| "Gagal mengirim tugas ke Codex.".to_string())?; }
@@ -503,8 +525,8 @@ fn public(run: &Run) -> Value {
 async fn providers() -> Json<Value> {
  let codex = codex_executable().is_some(); let claude = claude_executable().is_some(); let c = load_custom(); let custom = custom_ready(&c);
  Json(json!({"version": env!("CARGO_PKG_VERSION"), "providers":[
-  {"id":"claude","label":"Claude Pro / Max","available":claude,"detail":if claude {"Memakai langganan Claude lewat Claude Code yang sudah masuk di komputer ini."} else {"Pasang Claude Code resmi lalu masuk dengan akun Claude Anda."}},
-  {"id":"codex","label":"ChatGPT Plus / Pro","available":codex,"detail":if codex {"Memakai langganan ChatGPT lewat Codex CLI yang sudah masuk di komputer ini."} else {"Pasang Codex CLI resmi lalu masuk dengan akun ChatGPT."}},
+  {"id":"claude","label":"Claude Pro / Max","available":claude,"detail":if claude { format!("Memakai langganan Claude lewat Claude Code yang sudah masuk di komputer ini.{}", engine_summary("claude")) } else { "Pasang Claude Code resmi lalu masuk dengan akun Claude Anda.".to_string() },"engine":load_engine("claude")},
+  {"id":"codex","label":"ChatGPT Plus / Pro","available":codex,"detail":if codex { format!("Memakai langganan ChatGPT lewat Codex CLI yang sudah masuk di komputer ini.{}", engine_summary("codex")) } else { "Pasang Codex CLI resmi lalu masuk dengan akun ChatGPT.".to_string() },"engine":load_engine("codex")},
   {"id":"custom","label":if custom { format!("API kustom ({})", c.model) } else { "API kustom".to_string() },"available":custom,"detail":if custom { format!("{} memakai model {}.", c.base_url, c.model) } else { "DeepSeek, OpenRouter, Groq, OpenAI, Ollama, atau layanan lain yang kompatibel dengan OpenAI.".to_string() }}
  ]}))
 }
@@ -601,7 +623,8 @@ async fn chat(State(app): State<App>, Path(id): Path<String>, Json(input): Json<
 }
 async fn get_settings() -> Json<Value> {
  let c = load_custom();
- Json(json!({"custom":{"base_url":c.base_url,"model":c.model,"preset":c.preset,"has_key":!c.api_key.is_empty()}}))
+ Json(json!({"custom":{"base_url":c.base_url,"model":c.model,"preset":c.preset,"has_key":!c.api_key.is_empty()},
+  "engines":{"claude":load_engine("claude"),"codex":load_engine("codex")}}))
 }
 #[derive(Deserialize)] struct SettingsIn { base_url: String, model: String, #[serde(default)] preset: String, #[serde(default)] api_key: Option<String>, #[serde(default)] clear_key: bool }
 async fn save_settings(Json(input): Json<SettingsIn>) -> ApiResult<Value> {
@@ -612,8 +635,22 @@ async fn save_settings(Json(input): Json<SettingsIn>) -> ApiResult<Value> {
  let old = load_custom();
  let api_key = if input.clear_key { String::new() } else { input.api_key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()).unwrap_or(old.api_key) };
  let c = Custom { base_url: base, model: input.model.trim().to_string(), preset: input.preset, api_key };
- std::fs::create_dir_all("data").ok();
- std::fs::write(settings_path(), serde_json::to_vec_pretty(&json!({"custom": c})).unwrap()).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Pengaturan tidak dapat disimpan."))?;
+ let mut all = read_settings();
+ all["custom"] = json!(c);
+ write_settings(&all).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Pengaturan tidak dapat disimpan."))?;
+ Ok(Json(json!({"ok":true})))
+}
+#[derive(Deserialize)] struct EngineIn { id: String, #[serde(default)] model: String, #[serde(default)] effort: String }
+async fn save_engine(Json(input): Json<EngineIn>) -> ApiResult<Value> {
+ let efforts = match input.id.as_str() { "claude" => CLAUDE_EFFORTS, "codex" => CODEX_EFFORTS, _ => return Err(err(StatusCode::BAD_REQUEST, "Mesin AI tidak dikenal.")) };
+ let model = input.model.trim().to_string();
+ if !valid_model(&model) { return Err(err(StatusCode::BAD_REQUEST, "Nama model hanya boleh berisi huruf, angka, titik, dan tanda hubung.")); }
+ let effort = input.effort.trim().to_string();
+ if !effort.is_empty() && !efforts.contains(&effort.as_str()) { return Err(err(StatusCode::BAD_REQUEST, "Tingkat effort tidak dikenal.")); }
+ let mut all = read_settings();
+ if !all["engines"].is_object() { all["engines"] = json!({}); }
+ all["engines"][&input.id] = json!(Engine { model, effort });
+ write_settings(&all).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Pengaturan tidak dapat disimpan."))?;
  Ok(Json(json!({"ok":true})))
 }
 async fn test_settings(State(app): State<App>) -> ApiResult<Value> {
@@ -721,6 +758,11 @@ async fn update_check() -> Json<Value> {
  tokio::time::sleep(Duration::from_millis(150)).await;
  Json(json!(update::snapshot()))
 }
+/// True while a simulation runs or the forecast engine is being installed.
+fn app_busy(app: &App) -> bool {
+ app.runs.lock().map(|r| r.values().any(|x| x.status == "running")).unwrap_or(true)
+  || app.job.lock().map(|j| j.state == "running").unwrap_or(true)
+}
 async fn update_apply(State(app): State<App>) -> ApiResult<Value> {
  let running = app.runs.lock().map(|r| r.values().any(|x| x.status == "running")).unwrap_or(false);
  if running { return Err(err(StatusCode::CONFLICT, "Masih ada simulasi yang berjalan. Tunggu sampai selesai, lalu perbarui.")); }
@@ -780,10 +822,13 @@ async fn run_backend(listener: std::net::TcpListener) {
  let mut forecasts = HashMap::new();
  if let Ok(files) = std::fs::read_dir(&fpath) { for f in files.flatten() { if let Some(x) = std::fs::read(f.path()).ok().and_then(|b| serde_json::from_slice::<forecast::Forecast>(&b).ok()) { forecasts.insert(x.id.clone(), x); } } }
  let app = App { runs: Arc::new(Mutex::new(runs)), controls: Arc::new(Mutex::new(HashMap::new())), path, client: reqwest::Client::builder().timeout(Duration::from_secs(280)).build().unwrap(), forecasts: Arc::new(Mutex::new(forecasts)), fpath, job: Arc::new(Mutex::new(forecast::Job { state: "idle".into(), ..Default::default() })) };
+ let watcher = app.clone();
+ update::spawn_loop(move || app_busy(&watcher));
  let router = Router::new()
   .route("/api/providers", get(providers))
   .route("/api/settings", get(get_settings).post(save_settings))
   .route("/api/settings/test", post(test_settings))
+  .route("/api/settings/engine", post(save_engine))
   .route("/api/extract", post(extract).layer(DefaultBodyLimit::max(25_000_000)))
   .route("/api/runs", get(list).post(start).layer(DefaultBodyLimit::max(4_000_000)))
   .route("/api/runs/{id}", get(get_run).delete(delete_run))
@@ -805,7 +850,6 @@ async fn run_backend(listener: std::net::TcpListener) {
   .layer(DefaultBodyLimit::max(100_000))
   .layer(middleware::from_fn(local_only))
   .with_state(app);
- update::spawn_loop();
  let listener = tokio::net::TcpListener::from_std(listener).expect("Gagal membuka layanan lokal");
  axum::serve(listener, router).await.unwrap();
 }
@@ -865,16 +909,16 @@ fn main() {
  if let Ok(exe) = std::env::current_exe() { if let Some(dir) = exe.parent().filter(|d| d.join("web").is_dir()) { let _ = std::env::set_current_dir(dir); } }
  let event_loop = EventLoop::new();
  let icon = Icon::from_rgba(include_bytes!("../assets/icon-64.rgba").to_vec(), 64, 64).ok();
- let window = WindowBuilder::new().with_title("RASI Bengkulu").with_window_icon(icon).with_inner_size(tao::dpi::LogicalSize::new(1280.0, 820.0)).with_min_inner_size(tao::dpi::LogicalSize::new(380.0, 560.0)).build(&event_loop).expect("Gagal membuat jendela RASI");
+ let window = WindowBuilder::new().with_title("Civis Lab").with_window_icon(icon).with_inner_size(tao::dpi::LogicalSize::new(1280.0, 820.0)).with_min_inner_size(tao::dpi::LogicalSize::new(380.0, 560.0)).build(&event_loop).expect("Gagal membuat jendela RASI");
  let listener = std::net::TcpListener::bind("127.0.0.1:8765");
  let webview = match listener {
   Ok(listener) => {
-   listener.set_nonblocking(true).expect("Gagal menyiapkan layanan RASI");
+   listener.set_nonblocking(true).expect("Gagal menyiapkan layanan Civis Lab");
    std::thread::spawn(move || run_backend(listener));
    WebViewBuilder::new().with_url("http://127.0.0.1:8765/?v=20261212-glass").with_navigation_handler(|url| url.starts_with("http://127.0.0.1:8765/")).build(&window)
   },
-  Err(_) => WebViewBuilder::new().with_html("<html lang='id'><meta charset='utf-8'><body style='font:18px sans-serif;padding:3em'><h1>RASI belum dapat dibuka</h1><p>RASI sudah terbuka di jendela lain. Tutup jendela itu, lalu coba lagi.</p></body></html>").build(&window),
- }.expect("Gagal membuat tampilan RASI. Pastikan Microsoft Edge WebView2 Runtime terpasang.");
+  Err(_) => WebViewBuilder::new().with_html("<html lang='id'><meta charset='utf-8'><body style='font:18px sans-serif;padding:3em'><h1>Civis Lab belum dapat dibuka</h1><p>Civis Lab atau RASI Bengkulu sudah terbuka di jendela lain. Tutup jendela itu, lalu coba lagi.</p></body></html>").build(&window),
+ }.expect("Gagal membuat tampilan Civis Lab. Pastikan Microsoft Edge WebView2 Runtime terpasang.");
  event_loop.run(move |event, _, control_flow| {
   let _ = &webview;
   *control_flow = ControlFlow::Wait;

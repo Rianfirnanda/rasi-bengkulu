@@ -1,4 +1,4 @@
-/* RASI Bengkulu: halaman Proyeksi data (TimesFM atau metode statistik). */
+/* Civis Lab: halaman Proyeksi data (TimesFM atau metode statistik). */
 (() => {
   'use strict';
   const R = window.RASI;
@@ -214,7 +214,7 @@
     if (!F.list.length) {
       const e = el('div', 'group glass how');
       [['1', 'Siapkan tabel', 'Satu kolom tanggal atau periode, dan satu atau beberapa kolom angka. Format Excel atau CSV.'],
-        ['2', 'Pilih kolom', 'RASI mengenali tanggal, angka berformat Indonesia, dan frekuensi data secara otomatis.'],
+        ['2', 'Pilih kolom', 'Civis Lab mengenali tanggal, angka berformat Indonesia, dan frekuensi data secara otomatis.'],
         ['3', 'Baca hasilnya', 'Grafik, tabel, rentang ketidakpastian, uji akurasi, dan penjelasan sederhana dari AI.']].forEach(([n, t, x]) => {
         const r = el('div', 'how-row'); r.append(el('span', 'how-no', n)); const tx = el('div'); tx.append(el('b', '', t), el('p', '', x)); r.append(tx); e.append(r);
       });
@@ -276,7 +276,7 @@
   function useSample() {
     const rows = [['Bulan', 'Nilai (data ilustrasi)']];
     for (let i = 0; i < 48; i++) { const y = 2022 + Math.floor(i / 12), m = (i % 12) + 1; const v = 100 + i * 0.9 + 6 * Math.sin((i % 12) / 12 * 2 * Math.PI) + ((i * 7) % 5) - 2; rows.push([`${y}-${String(m).padStart(2, '0')}`, v.toFixed(1).replace('.', ',')]); }
-    const d = F.draft; d.rows = rows; d.name = 'contoh'; d.sheets = []; d.title = 'Contoh data bulanan (ilustrasi)'; d.unit = 'indeks'; d.source = 'Data ilustrasi buatan RASI, bukan data resmi';
+    const d = F.draft; d.rows = rows; d.name = 'contoh'; d.sheets = []; d.title = 'Contoh data bulanan (ilustrasi)'; d.unit = 'indeks'; d.source = 'Data ilustrasi buatan Civis Lab, bukan data resmi';
     d.headerRow = 0; autoPick(d); d.horizon = 0; render();
   }
   function viewEdit() {
@@ -621,7 +621,7 @@
       box.append(prog);
     }
     const act = el('div', 'row-actions');
-    if (!e.python) act.append(el('span', 'hint warn', 'Pasang Python 3.10 atau lebih baru dari python.org. Saat memasang, centang "Add python.exe to PATH", lalu buka ulang RASI.'));
+    if (!e.python) act.append(el('span', 'hint warn', 'Pasang Python 3.10 atau lebih baru dari python.org. Saat memasang, centang "Add python.exe to PATH", lalu buka ulang Civis Lab.'));
     else act.append(el('span', 'hint', `Lokasi: ${e.location}. Butuh sekitar 1 GB ruang dan koneksi internet saat memasang.`));
     const running = job.state === 'running';
     const b25 = button('btn btn-primary btn-sm', e.ready ? 'Pasang ulang 2.5' : 'Pasang TimesFM 2.5', () => install('2.5')); b25.disabled = running || !e.python;

@@ -182,6 +182,7 @@
   async function openForecast(id) {
     try { F.cur = await api(`/api/forecasts/${id}`); F.mode = 'view'; F.series = 0; } catch (e) { toast(e.message, 'bad'); F.mode = 'list'; }
     render(); R.refreshRecent();
+    const pg = document.getElementById('page-forecast'); if (pg) pg.scrollTop = 0;
   }
 
   /* ------------------------------------------------------------------ */
@@ -414,7 +415,7 @@
         title: d.title.trim(), unit: d.unit.trim(), source: d.source.trim(), series: info.series.map(({ name, dates, values }) => ({ name, dates, values })),
         future_dates: info.future(d.horizon), horizon: d.horizon, period: FREQ[info.freq].period, freq: info.freq, engine: d.engine, backtest: d.backtest
       }) });
-      F.busy = false; F.cur = f; F.mode = 'view'; F.series = 0; await load(); render(); R.refreshRecent();
+      F.busy = false; F.cur = f; F.mode = 'view'; F.series = 0; await load(); render(); R.refreshRecent(); const pg = document.getElementById('page-forecast'); if (pg) pg.scrollTop = 0;
       toast('Proyeksi selesai dan tersimpan.', 'ok');
     } catch (e) { F.busy = false; d.error = e.message; render(); toast(e.message, 'bad'); }
   }
